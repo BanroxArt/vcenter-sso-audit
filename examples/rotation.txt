@@ -1,0 +1,9 @@
+rotation: rotated
+signing leaf before: ef09fded4c125c06...
+signing leaf after:  dea5d3748375b5ac...
+after leaf notBefore: 2026-12-03T17:00:00Z
+Administrators lost: cn=service monitor,cn=users,dc=vsphere,dc=local
+accounts removed: 1
+identity source hosts before: dc1.corp.example.test
+identity source hosts after:  dc1.corp.example.test
+Engineering checklist, not legal advice. A triage label, not a verdict.

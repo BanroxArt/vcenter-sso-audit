@@ -1,0 +1,3 @@
+# Accounts approved for vCenter SSO admin groups (synthetic)
+administrator
+druiz

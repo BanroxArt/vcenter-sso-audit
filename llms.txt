@@ -1,0 +1,25 @@
+# vcenter-sso-audit
+
+> Offline Python CLI that audits an LDIF export of the vCenter Single Sign-On directory and the vmdird log after the vmdir authentication bypasses CVE-2026-123903 (CISA KEV December 15, 2026), CVE-2026-123890 (KEV November 20, 2026) and CVE-2026-59309. Flags privileged group members created in the exposure window or not on an approved list, the published attacker account names (Service Monitor / svcmon from Hive Pro TA2026374, sps- from Mandiant), an STS signing certificate issued before the fix, repointed identity sources, new relying parties, and directory writes from an address right after its SASL bind failed with error 49. A rotation command compares before and after exports. Secret attribute values are dropped while parsing. Standard library only, Python 3.11+. MIT licence. Built and maintained by Art Akopian, CEO of Banrox. Engineering checklist, not legal advice. Tested on synthetic data only.
+
+## Docs
+
+- [README](README.md): why, the log sequence, artefact collection, rule tables (VSA101-VSA108, VSA201-VSA207, VSA301-VSA307, VSA401-VSA403), triage labels, exit codes, limits
+- [Sources](docs/sources.md): Hive Pro TA2026374, Mandiant ARMORY CASTLE report, CISA KEV and BOD 26-04 guidance, Broadcom VMSA-2026-0011 Q&A, lightwave vmdir code and schema; the choices that are our own
+- [SKILL.md](SKILL.md): when and how an agent should run it
+- [Examples](examples/README.md): a synthetic case, its scan report and its rotation report
+- [CHANGELOG](CHANGELOG.md)
+
+## Code
+
+- [src/vcenterssoaudit/cli.py](src/vcenterssoaudit/cli.py): `scan`, `rotation`, `rules`, `indicators`, `collect`; exit codes
+- [src/vcenterssoaudit/analyse.py](src/vcenterssoaudit/analyse.py): routes files, collects findings, triage label
+- [src/vcenterssoaudit/collect.py](src/vcenterssoaudit/collect.py): walks evidence without following links, hashes every file
+- [src/vcenterssoaudit/ldif.py](src/vcenterssoaudit/ldif.py): RFC 2849 reader that drops secret attribute values
+- [src/vcenterssoaudit/der.py](src/vcenterssoaudit/der.py): minimal X.509 reader for certificate dates and fingerprints
+- [src/vcenterssoaudit/directory.py](src/vcenterssoaudit/directory.py): account, group, STS, identity source and relying party checks
+- [src/vcenterssoaudit/vmdirlog.py](src/vcenterssoaudit/vmdirlog.py): vmdird bind and entry lines, failed-bind-then-write correlation
+- [src/vcenterssoaudit/iocs.py](src/vcenterssoaudit/iocs.py): published indicators, stored defanged
+- [src/vcenterssoaudit/rotation.py](src/vcenterssoaudit/rotation.py): before and after comparison
+- [src/vcenterssoaudit/sources.py](src/vcenterssoaudit/sources.py): sources and verbatim quotes
+- [src/vcenterssoaudit/report.py](src/vcenterssoaudit/report.py): text and JSON

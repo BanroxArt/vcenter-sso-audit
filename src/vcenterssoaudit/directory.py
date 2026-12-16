@@ -1,0 +1,349 @@
+"""Checks on an LDIF export of the vCenter SSO directory (VSA1xx, VSA2xx)."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+from urllib.parse import urlsplit
+
+from vcenterssoaudit.der import CertInfo, try_parse
+from vcenterssoaudit.ldif import Entry, dn_rdn_value, norm_dn, split_dn
+from vcenterssoaudit.model import Finding, Options
+from vcenterssoaudit.timeutil import iso, parse_generalized
+
+# The four groups Hive Pro tells responders to review. Matched on the group's
+# cn, case-insensitively; "BashShellAdministrators" also matches the full
+# "SystemConfiguration.BashShellAdministrators" name.
+PRIVILEGED_GROUPS = (
+    "administrators",
+    "systemconfiguration.administrators",
+    "licenseservice.administrators",
+    "bashshelladministrators",
+)
+
+# Published attacker account names. Hive Pro: "Service Monitor" (svcmon).
+# Mandiant: sps-<REDACTED>@vsphere.local (the suffix was redacted, so any
+# account starting "sps-" matches).
+PUBLISHED_NAMES = (
+    ("Service Monitor", re.compile(r"^service monitor$", re.I)),
+    ("svcmon", re.compile(r"^svcmon(@.*)?$", re.I)),
+    ("sps-*", re.compile(r"^sps-[^@\s]*(@.*)?$", re.I)),
+)
+
+# Our own list. Hive Pro says "service-style"; these are the words such names
+# are usually built from. Low severity on purpose.
+SERVICE_WORDS = re.compile(
+    r"(?i)(?<![a-z])(svc|service|monitor|health|backup|sync|agent|daemon|scanner)(?![a-z])"
+)
+
+ACCOUNT_CLASSES = {"user", "computer", "vmwserviceprincipal"}
+TENANT_CRED_CLASS = "vmwststenantcredential"
+TRUSTED_CHAIN_CLASS = "vmwststenanttrustedcertificatechain"
+IDSTORE_CLASS = "vmwstsidentitystore"
+EXT_IDP_CLASS = "vmwstsexternalidp"
+RP_CLASS = "vmwstsrelyingparty"
+
+
+@dataclass
+class Account:
+    dn: str
+    names: list[str]
+    created: datetime | None
+    modified: datetime | None
+    classes: set[str]
+
+
+@dataclass
+class Credential:
+    dn: str
+    certs: list[CertInfo]
+    created: datetime | None
+    modified: datetime | None
+    unreadable: int = 0
+
+    @property
+    def leaf(self) -> CertInfo | None:
+        return self.certs[0] if self.certs else None
+
+
+@dataclass
+class Directory:
+    entries: int = 0
+    accounts: dict[str, Account] = field(default_factory=dict)
+    groups: dict[str, Entry] = field(default_factory=dict)  # norm dn -> entry (privileged only)
+    credentials: list[Credential] = field(default_factory=list)
+    trusted_chains: list[Credential] = field(default_factory=list)
+    idstores: list[Entry] = field(default_factory=list)
+    ext_idps: list[Entry] = field(default_factory=list)
+    relying_parties: list[Entry] = field(default_factory=list)
+    secret_attrs: dict[str, int] = field(default_factory=dict)
+    all_dns: set[str] = field(default_factory=set)
+
+
+def _times(e: Entry) -> tuple[datetime | None, datetime | None]:
+    c = e.first("createTimeStamp")
+    m = e.first("modifyTimeStamp")
+    return (parse_generalized(c) if c else None, parse_generalized(m) if m else None)
+
+
+def is_privileged_group(cn: str, extra: Iterable[str] = ()) -> bool:
+    low = cn.lower()
+    if low in PRIVILEGED_GROUPS or low in {x.lower() for x in extra}:
+        return True
+    return low.endswith(".bashshelladministrators")
+
+
+def _credential(e: Entry) -> Credential:
+    created, modified = _times(e)
+    certs: list[CertInfo] = []
+    bad = 0
+    for blob in e.binary.get("usercertificate", []):
+        info = try_parse(blob)
+        if info is None:
+            bad += 1
+        else:
+            certs.append(info)
+    return Credential(e.dn, certs, created, modified, bad)
+
+
+def build(entries: Iterable[Entry], opts: Options) -> Directory:
+    d = Directory()
+    for e in entries:
+        d.entries += 1
+        nd = norm_dn(e.dn)
+        d.all_dns.add(nd)
+        for a in e.secret_attrs:
+            d.secret_attrs[a] = d.secret_attrs.get(a, 0) + 1
+        oc = e.object_classes
+        created, modified = _times(e)
+        if oc & ACCOUNT_CLASSES:
+            names = [dn_rdn_value(e.dn)]
+            for attr in ("sAMAccountName", "userPrincipalName", "displayName", "cn"):
+                names += [v for v in e.all(attr) if v not in names]
+            d.accounts[nd] = Account(e.dn, names, created, modified, oc)
+        if "group" in oc and is_privileged_group(dn_rdn_value(e.dn), opts.extra_groups):
+            d.groups[nd] = e
+        if TENANT_CRED_CLASS in oc:
+            d.credentials.append(_credential(e))
+        if TRUSTED_CHAIN_CLASS in oc:
+            d.trusted_chains.append(_credential(e))
+        if IDSTORE_CLASS in oc:
+            d.idstores.append(e)
+        if EXT_IDP_CLASS in oc:
+            d.ext_idps.append(e)
+        if RP_CLASS in oc:
+            d.relying_parties.append(e)
+    return d
+
+
+def published_name(names: Iterable[str]) -> str | None:
+    for n in names:
+        for label, pat in PUBLISHED_NAMES:
+            if pat.match(n.strip()):
+                return label
+    return None
+
+
+def _approved(acct: Account | None, member_dn: str, opts: Options) -> bool:
+    keys = {norm_dn(member_dn), dn_rdn_value(member_dn).lower()}
+    if acct:
+        keys |= {n.lower() for n in acct.names}
+    return bool(keys & opts.approved)
+
+
+def _after(dt: datetime | None, since: datetime) -> bool:
+    return dt is not None and dt >= since
+
+
+def check(d: Directory, opts: Options, where: str) -> list[Finding]:
+    out: list[Finding] = []
+    since = opts.since
+    member_of: dict[str, list[str]] = {}
+    for g in d.groups.values():
+        gname = dn_rdn_value(g.dn)
+        _, gmod = _times(g)
+        if _after(gmod, since):
+            out.append(Finding("VSA105", gname, [f"modifyTimeStamp {iso(gmod)}", f"dn: {g.dn}"], where, gmod))
+        for m in g.all("member"):
+            member_of.setdefault(norm_dn(m), []).append(gname)
+            acct = d.accounts.get(norm_dn(m))
+            if acct is None and norm_dn(m) not in d.all_dns:
+                out.append(
+                    Finding("VSA108", m, [f"member of {gname}", "no entry with this DN in the export"], where)
+                )
+            label = dn_rdn_value(m)
+            if opts.have_approved:
+                if not _approved(acct, m, opts):
+                    out.append(Finding("VSA101", label, [f"member of {gname}", f"dn: {m}"], where))
+            else:
+                out.append(Finding("VSA102", label, [f"member of {gname}", f"dn: {m}"], where))
+            if acct and _after(acct.created, since):
+                out.append(
+                    Finding(
+                        "VSA103",
+                        label,
+                        [f"member of {gname}", f"createTimeStamp {iso(acct.created)}", f"dn: {m}"],
+                        where,
+                        acct.created,
+                    )
+                )
+            names = acct.names if acct else [label]
+            if SERVICE_WORDS.search(" ".join(names)) and not (
+                opts.have_approved and _approved(acct, m, opts)
+            ):
+                out.append(
+                    Finding("VSA106", label, [f"member of {gname}", "names: " + ", ".join(names)], where)
+                )
+    for nd, acct in d.accounts.items():
+        hit = published_name(acct.names)
+        if hit:
+            ev = [f"matches {hit}", f"dn: {acct.dn}"]
+            if nd in member_of:
+                ev.append("member of " + ", ".join(sorted(set(member_of[nd]))))
+            out.append(Finding("VSA104", dn_rdn_value(acct.dn), ev, where, acct.created))
+        if _after(acct.created, since) and nd not in member_of:
+            kind = sorted(acct.classes & ACCOUNT_CLASSES)
+            out.append(
+                Finding(
+                    "VSA107",
+                    dn_rdn_value(acct.dn),
+                    [
+                        f"createTimeStamp {iso(acct.created)}",
+                        "objectClass " + ",".join(kind),
+                        f"dn: {acct.dn}",
+                    ],
+                    where,
+                    acct.created,
+                )
+            )
+    out += _check_sts(d, opts, where)
+    if d.secret_attrs:
+        counts = ", ".join(f"{k} x{v}" for k, v in sorted(d.secret_attrs.items()))
+        out.append(
+            Finding(
+                "VSA206",
+                "export",
+                [counts, "treat this file as key material; values were not kept"],
+                where,
+            )
+        )
+    return out
+
+
+def window_end(opts: Options) -> datetime:
+    return opts.patched_on if opts.patched_on and opts.patched_on > opts.since else opts.since
+
+
+def _check_sts(d: Directory, opts: Options, where: str) -> list[Finding]:
+    out: list[Finding] = []
+    since = opts.since
+    end = window_end(opts)
+    if not d.credentials and d.entries:
+        out.append(Finding("VSA207", "vmwSTSTenantCredential", ["no entry with this objectClass"], where))
+    for c in d.credentials:
+        name = dn_rdn_value(c.dn)
+        leaf = c.leaf
+        if leaf is None:
+            continue
+        nb = leaf.not_before
+        if nb is not None and nb < end:
+            out.append(
+                Finding(
+                    "VSA201",
+                    name,
+                    [
+                        f"leaf notBefore {iso(nb)}, window end {iso(end)}",
+                        f"subject CN {leaf.subject_cn}",
+                        f"sha256 {leaf.sha256}",
+                    ],
+                    where,
+                    nb,
+                )
+            )
+            if _after(c.modified, since):
+                out.append(
+                    Finding(
+                        "VSA202",
+                        name,
+                        [
+                            f"modifyTimeStamp {iso(c.modified)} but leaf notBefore {iso(nb)}",
+                            f"sha256 {leaf.sha256}",
+                        ],
+                        where,
+                        c.modified,
+                    )
+                )
+    for e in d.idstores + d.ext_idps:
+        name = dn_rdn_value(e.dn)
+        created, modified = _times(e)
+        if opts.allowed_idp_hosts:
+            for url in e.all("vmwSTSConnectionStrings"):
+                host = (urlsplit(url.strip()).hostname or "").lower()
+                if host and host not in opts.allowed_idp_hosts:
+                    out.append(
+                        Finding("VSA203", name, [f"connection string host {host}", f"dn: {e.dn}"], where)
+                    )
+        stamp = modified if _after(modified, since) else (created if _after(created, since) else None)
+        if stamp is not None:
+            ev = [f"createTimeStamp {iso(created)}", f"modifyTimeStamp {iso(modified)}", f"dn: {e.dn}"]
+            out.append(Finding("VSA204", name, ev, where, stamp))
+    for e in d.relying_parties:
+        created, modified = _times(e)
+        stamp = modified if _after(modified, since) else (created if _after(created, since) else None)
+        if stamp is not None:
+            url = e.first("vmwSTSRelyingPartyURL") or ""
+            out.append(
+                Finding(
+                    "VSA205",
+                    dn_rdn_value(e.dn),
+                    [f"modifyTimeStamp {iso(modified)}", f"url {url}", f"dn: {e.dn}"],
+                    where,
+                    stamp,
+                )
+            )
+    return out
+
+
+def summary(d: Directory) -> dict[str, object]:
+    return {
+        "entries": d.entries,
+        "accounts": len(d.accounts),
+        "privileged_groups": sorted(dn_rdn_value(g.dn) for g in d.groups.values()),
+        "privileged_members": sum(len(g.all("member")) for g in d.groups.values()),
+        "sts_credentials": [
+            {
+                "dn": c.dn,
+                "leaf_sha256": c.leaf.sha256 if c.leaf else None,
+                "leaf_not_before": iso(c.leaf.not_before) if c.leaf else None,
+                "leaf_not_after": iso(c.leaf.not_after) if c.leaf else None,
+                "leaf_subject_cn": c.leaf.subject_cn if c.leaf else None,
+                "certificates": len(c.certs),
+                "unreadable_certificates": c.unreadable,
+            }
+            for c in d.credentials
+        ],
+        "trusted_chains": len(d.trusted_chains),
+        "identity_sources": [
+            {
+                "dn": e.dn,
+                "hosts": sorted(
+                    {(urlsplit(u.strip()).hostname or "").lower() for u in e.all("vmwSTSConnectionStrings")}
+                    - {""}
+                ),
+            }
+            for e in d.idstores
+        ],
+        "external_idps": len(d.ext_idps),
+        "relying_parties": len(d.relying_parties),
+        "secret_attributes_present": dict(sorted(d.secret_attrs.items())),
+    }
+
+
+def tenant_of(dn: str) -> str | None:
+    parts = split_dn(dn)
+    for i, p in enumerate(parts):
+        if p.lower() == "cn=tenants" and i > 0:
+            return dn_rdn_value(parts[i - 1])
+    return None

@@ -1,0 +1,81 @@
+version: 1
+
+dn: cn=Administrator,cn=Users,dc=vsphere,dc=local
+objectClass: top
+objectClass: user
+cn: Administrator
+sAMAccountName: Administrator
+userPrincipalName: Administrator@VSPHERE.LOCAL
+createTimeStamp: 20240301000000.0Z
+modifyTimeStamp: 20240301000000.0Z
+
+dn: cn=Dana Ruiz,cn=Users,dc=vsphere,dc=local
+objectClass: top
+objectClass: user
+cn: Dana Ruiz
+sAMAccountName: druiz
+userPrincipalName: druiz@VSPHERE.LOCAL
+createTimeStamp: 20240602000000.0Z
+modifyTimeStamp: 20240602000000.0Z
+
+dn: cn=Administrators,cn=Builtin,dc=vsphere,dc=local
+objectClass: top
+objectClass: group
+cn: Administrators
+member: cn=Administrator,cn=Users,dc=vsphere,dc=local
+member: cn=Dana Ruiz,cn=Users,dc=vsphere,dc=local
+member: cn=Service Monitor,cn=Users,dc=vsphere,dc=local
+createTimeStamp: 20240301000000.0Z
+modifyTimeStamp: 20261129031246.0Z
+
+dn: cn=SystemConfiguration.Administrators,cn=Builtin,dc=vsphere,dc=local
+objectClass: top
+objectClass: group
+cn: SystemConfiguration.Administrators
+member: cn=Administrator,cn=Users,dc=vsphere,dc=local
+createTimeStamp: 20240301000000.0Z
+modifyTimeStamp: 20240301000000.0Z
+
+dn: cn=LicenseService.Administrators,cn=Builtin,dc=vsphere,dc=local
+objectClass: top
+objectClass: group
+cn: LicenseService.Administrators
+member: cn=Administrator,cn=Users,dc=vsphere,dc=local
+createTimeStamp: 20240301000000.0Z
+modifyTimeStamp: 20240301000000.0Z
+
+dn: cn=SystemConfiguration.BashShellAdministrators,cn=Builtin,dc=vsphere,dc=local
+objectClass: top
+objectClass: group
+cn: SystemConfiguration.BashShellAdministrators
+member: cn=Administrator,cn=Users,dc=vsphere,dc=local
+createTimeStamp: 20240301000000.0Z
+modifyTimeStamp: 20240301000000.0Z
+
+dn: cn=TenantCredential-1,cn=vsphere.local,cn=Tenants,cn=IdentityManager,cn=Services,dc=vsphere,dc=local
+objectClass: vmwSTSTenantCredential
+cn: TenantCredential-1
+userCertificate:: MIG8MIGHoAMCAQICBAAAAAcwDQYJKoZIhvcNAQELBQAwDTELMAkGA1UEAwwCQ0EwHhcNMjUwMTEwMDAwMDAwWhcNMjcwMTEwMDAwMDAwWjAYMRYwFAYDVQQDDA1zc29zZXJ2ZXJTaWduMCIwDQYJKoZIhvcNAQEBBQADEQBra2tra2tra2tra2tra2trMA0GCSqGSIb3DQEBCwUAAyEAc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=
+userCertificate:: MIGwMHygAwIBAgIEAAAAATANBgkqhkiG9w0BAQsFADANMQswCQYDVQQDDAJDQTAeFw0yNDAzMDEwMDAwMDBaFw0yNjAzMDEwMDAwMDBaMA0xCzAJBgNVBAMMAkNBMCIwDQYJKoZIhvcNAQEBBQADEQBra2tra2tra2tra2tra2trMA0GCSqGSIb3DQEBCwUAAyEAc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=
+createTimeStamp: 20240301000000.0Z
+modifyTimeStamp: 20250110000000.0Z
+
+dn: cn=corp.example.test,cn=IdentityProviders,cn=vsphere.local,cn=Tenants,cn=IdentityManager,cn=Services,dc=vsphere,dc=local
+objectClass: vmwSTSIdentityStore
+cn: corp.example.test
+vmwSTSDomainName: corp.example.test
+vmwSTSProviderType: IDENTITY_STORE_TYPE_LDAP_WITH_AD_MAPPING
+vmwSTSConnectionStrings: ldaps://dc1.corp.example.test:636
+createTimeStamp: 20240301000000.0Z
+modifyTimeStamp: 20240301000000.0Z
+
+dn: cn=Service Monitor,cn=Users,dc=vsphere,dc=local
+objectClass: top
+objectClass: user
+cn: Service Monitor
+sAMAccountName: svcmon
+userPrincipalName: svcmon@VSPHERE.LOCAL
+createTimeStamp: 20261129031245.0Z
+modifyTimeStamp: 20261129031245.0Z
+displayName: Service Monitor
+

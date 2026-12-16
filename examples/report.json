@@ -1,0 +1,334 @@
+{
+  "tool": "vcenter-sso-audit",
+  "version": "0.1.0",
+  "triage_label": "compromise_likely",
+  "options": {
+    "since": "2026-09-01T00:00:00Z",
+    "patched_on": "2026-12-01T00:00:00Z",
+    "approved_list": true,
+    "approved_entries": 2,
+    "admin_nets": [
+      "198.51.100.0/24"
+    ],
+    "allowed_idp_hosts": [
+      "dc1.corp.example.test"
+    ],
+    "extra_groups": [],
+    "window_seconds": 300
+  },
+  "coverage": {
+    "files": 3,
+    "ldif": {
+      "entries": 9,
+      "skipped_change_records": 0,
+      "url_values": 0,
+      "bad_lines": 0,
+      "secret_values_dropped": 0
+    },
+    "directory": {
+      "entries": 9,
+      "accounts": 3,
+      "privileged_groups": [
+        "Administrators",
+        "LicenseService.Administrators",
+        "SystemConfiguration.Administrators",
+        "SystemConfiguration.BashShellAdministrators"
+      ],
+      "privileged_members": 6,
+      "sts_credentials": [
+        {
+          "dn": "cn=TenantCredential-1,cn=vsphere.local,cn=Tenants,cn=IdentityManager,cn=Services,dc=vsphere,dc=local",
+          "leaf_sha256": "ef09fded4c125c061282802a604d6c9f67c8c814ef811fa95c7c9505ff965a92",
+          "leaf_not_before": "2025-01-10T00:00:00Z",
+          "leaf_not_after": "2027-01-10T00:00:00Z",
+          "leaf_subject_cn": "ssoserverSign",
+          "certificates": 2,
+          "unreadable_certificates": 0
+        }
+      ],
+      "trusted_chains": 0,
+      "identity_sources": [
+        {
+          "dn": "cn=corp.example.test,cn=IdentityProviders,cn=vsphere.local,cn=Tenants,cn=IdentityManager,cn=Services,dc=vsphere,dc=local",
+          "hosts": [
+            "dc1.corp.example.test"
+          ]
+        }
+      ],
+      "external_idps": 0,
+      "relying_parties": 0,
+      "secret_attributes_present": {},
+      "files": [
+        "sso-2026-12-02.ldif"
+      ]
+    },
+    "logs": {
+      "lines_read": 7,
+      "vmdir_lines": 6,
+      "vmdir_files": [
+        "vmdird-syslog.log"
+      ],
+      "bind_failures": 2,
+      "bind_successes_logged": 0,
+      "ext_writes": 4,
+      "first_time": "2026-11-29T03:10:02Z",
+      "last_time": "2026-11-29T03:20:13Z"
+    }
+  },
+  "notes": [
+    "no 'Bind Request Succeeded' lines: auth debug logging looks off, so a VSA301 hit cannot be ruled out by a later good bind from the same address"
+  ],
+  "findings": [
+    {
+      "rule_id": "VSA103",
+      "severity": "high",
+      "title": "Privileged group member created on or after --since",
+      "subject": "Service Monitor",
+      "where": "sso-2026-12-02.ldif",
+      "when": "2026-11-29T03:12:45Z",
+      "evidence": [
+        "member of Administrators",
+        "createTimeStamp 2026-11-29T03:12:45Z",
+        "dn: cn=Service Monitor,cn=Users,dc=vsphere,dc=local"
+      ],
+      "basis": {
+        "quote": "Using the hijacked session, the actor created a new directory user named \"Service Monitor\" (svcmon) to blend in with real service accounts and added it to the built-in Administrators group, inheriting system configuration and licensing admin roles.",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    },
+    {
+      "rule_id": "VSA104",
+      "severity": "high",
+      "title": "Account matches a published attacker account name",
+      "subject": "Service Monitor",
+      "where": "sso-2026-12-02.ldif",
+      "when": "2026-11-29T03:12:45Z",
+      "evidence": [
+        "matches Service Monitor",
+        "dn: cn=Service Monitor,cn=Users,dc=vsphere,dc=local",
+        "member of Administrators"
+      ],
+      "basis": {
+        "quote": "Using the hijacked session, the actor created a new directory user named \"Service Monitor\" (svcmon) to blend in with real service accounts and added it to the built-in Administrators group, inheriting system configuration and licensing admin roles.",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    },
+    {
+      "rule_id": "VSA301",
+      "severity": "high",
+      "title": "Directory write from an address right after its SASL bind failed with error 49",
+      "subject": "203.0.113.50",
+      "where": "vmdird-syslog.log:3",
+      "when": "2026-11-29T03:12:45Z",
+      "evidence": [
+        "Add Entry cn=Service Monitor,cn=Users,dc=vsphere,dc=local from 203.0.113.50 by cn=Administrator,cn=Users,dc=vsphere,dc=local",
+        "0s after SASL bind failure (error 49, Bind DN \"cn=Administrator,cn=Users,dc=vsphere,dc=local\") at vmdird-syslog.log:2",
+        "successful binds visible in log: no (auth debug off?)"
+      ],
+      "basis": {
+        "quote": "Alert on failed SASL SRP binds (error 49) for privileged identities that are followed by directory writes, group changes or large subtree searches, especially reads of vmwSTSPrivateKey, krbPrincipalKey or vmwSRPSecret.",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    },
+    {
+      "rule_id": "VSA301",
+      "severity": "high",
+      "title": "Directory write from an address right after its SASL bind failed with error 49",
+      "subject": "203.0.113.50",
+      "where": "vmdird-syslog.log:4",
+      "when": "2026-11-29T03:12:46Z",
+      "evidence": [
+        "Modify Entry cn=Administrators,cn=Builtin,dc=vsphere,dc=local from 203.0.113.50 by cn=Administrator,cn=Users,dc=vsphere,dc=local",
+        "1s after SASL bind failure (error 49, Bind DN \"cn=Administrator,cn=Users,dc=vsphere,dc=local\") at vmdird-syslog.log:2",
+        "successful binds visible in log: no (auth debug off?)"
+      ],
+      "basis": {
+        "quote": "Alert on failed SASL SRP binds (error 49) for privileged identities that are followed by directory writes, group changes or large subtree searches, especially reads of vmwSTSPrivateKey, krbPrincipalKey or vmwSRPSecret.",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    },
+    {
+      "rule_id": "VSA302",
+      "severity": "high",
+      "title": "Account or privileged group write from outside the admin networks",
+      "subject": "203.0.113.50",
+      "where": "vmdird-syslog.log:3",
+      "when": "2026-11-29T03:12:45Z",
+      "evidence": [
+        "Add Entry (account) cn=Service Monitor,cn=Users,dc=vsphere,dc=local",
+        "by cn=Administrator,cn=Users,dc=vsphere,dc=local"
+      ],
+      "basis": {
+        "quote": "An unauthenticated remote attacker with network access to the affected service can bypass authentication and perform unauthorized privileged directory operations, potentially allowing administrator account creation and access to sensitive vCenter SSO information.",
+        "source": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+      }
+    },
+    {
+      "rule_id": "VSA302",
+      "severity": "high",
+      "title": "Account or privileged group write from outside the admin networks",
+      "subject": "203.0.113.50",
+      "where": "vmdird-syslog.log:4",
+      "when": "2026-11-29T03:12:46Z",
+      "evidence": [
+        "Modify Entry (privileged group) cn=Administrators,cn=Builtin,dc=vsphere,dc=local",
+        "by cn=Administrator,cn=Users,dc=vsphere,dc=local"
+      ],
+      "basis": {
+        "quote": "An unauthenticated remote attacker with network access to the affected service can bypass authentication and perform unauthorized privileged directory operations, potentially allowing administrator account creation and access to sensitive vCenter SSO information.",
+        "source": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+      }
+    },
+    {
+      "rule_id": "VSA305",
+      "severity": "high",
+      "title": "Log line names a published attacker account",
+      "subject": "cn=Service Monitor,cn=Users",
+      "where": "vmdird-syslog.log:3",
+      "when": "2026-11-29T03:12:45Z",
+      "evidence": [
+        "2026-11-29T03:12:45.020Z info vmdird t@140212345: Add Entry (cn=Service Monitor,cn=Users,dc=vsphere,dc=local)(from 203.0.113.50)(by cn=Administrator,cn=Users,dc=vsphere,dc=local)(via Ext)(USN 4123,0) (conv Time: 0)"
+      ],
+      "basis": {
+        "quote": "Detects vmdir log entries for the Vcenterkit rogue SSO admin \"Service Monitor\" (svcmon) being created, or making directory changes as that account",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    },
+    {
+      "rule_id": "VSA305",
+      "severity": "high",
+      "title": "Log line names a published attacker account",
+      "subject": "cn=Service Monitor,cn=Users",
+      "where": "vmdird-syslog.log:5",
+      "when": "2026-11-29T03:14:02Z",
+      "evidence": [
+        "2026-11-29T03:14:02.550Z info vmdird t@140212345: Modify Entry (cn=Service Monitor,cn=Users,dc=vsphere,dc=local)(from 127.0.0.1)(by svcmon@vsphere.local)(via Ext)(USN 88131,0) (conv Time: 0)"
+      ],
+      "basis": {
+        "quote": "Detects vmdir log entries for the Vcenterkit rogue SSO admin \"Service Monitor\" (svcmon) being created, or making directory changes as that account",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    },
+    {
+      "rule_id": "VSA101",
+      "severity": "medium",
+      "title": "Privileged group member not on the approved list",
+      "subject": "Service Monitor",
+      "where": "sso-2026-12-02.ldif",
+      "when": null,
+      "evidence": [
+        "member of Administrators",
+        "dn: cn=Service Monitor,cn=Users,dc=vsphere,dc=local"
+      ],
+      "basis": {
+        "quote": "Review every member of the Administrators, SystemConfiguration.Administrators, LicenseService.Administrators and BashShellAdministrators groups.",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    },
+    {
+      "rule_id": "VSA105",
+      "severity": "medium",
+      "title": "Privileged group entry modified on or after --since",
+      "subject": "Administrators",
+      "where": "sso-2026-12-02.ldif",
+      "when": "2026-11-29T03:12:46Z",
+      "evidence": [
+        "modifyTimeStamp 2026-11-29T03:12:46Z",
+        "dn: cn=Administrators,cn=Builtin,dc=vsphere,dc=local"
+      ],
+      "basis": {
+        "quote": "Review every member of the Administrators, SystemConfiguration.Administrators, LicenseService.Administrators and BashShellAdministrators groups.",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    },
+    {
+      "rule_id": "VSA201",
+      "severity": "medium",
+      "title": "STS signing certificate issued before the end of the exposure window",
+      "subject": "TenantCredential-1",
+      "where": "sso-2026-12-02.ldif",
+      "when": "2025-01-10T00:00:00Z",
+      "evidence": [
+        "leaf notBefore 2025-01-10T00:00:00Z, window end 2026-12-01T00:00:00Z",
+        "subject CN ssoserverSign",
+        "sha256 ef09fded4c125c061282802a604d6c9f67c8c814ef811fa95c7c9505ff965a92"
+      ],
+      "basis": {
+        "quote": "If vCenter was exposed before patching, assume the SAML token-signing key was stolen.",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    },
+    {
+      "rule_id": "VSA403",
+      "severity": "medium",
+      "title": "SSH enabled through the appliance management API",
+      "subject": "ssh enable",
+      "where": "vami-access.log:1",
+      "when": null,
+      "evidence": [
+        "203[.]0[.]113[.]50 - - [29/Nov/2026:03:31:09 +0000] \"PUT /rest/appliance/access/ssh HTTP/1.1\" 401 0"
+      ],
+      "basis": {
+        "quote": "Notably, ARMORY CASTLE enabled SSH on vCenter via the vCenter Server Appliance Management Interface (VAMI) API through a PUT request to /rest/appliance/access/ssh.",
+        "source": "https://cloud.google.com/blog/topics/threat-intelligence/armory-castle-exploits-vsphere"
+      }
+    },
+    {
+      "rule_id": "VSA106",
+      "severity": "low",
+      "title": "Service-style name in a privileged group",
+      "subject": "Service Monitor",
+      "where": "sso-2026-12-02.ldif",
+      "when": null,
+      "evidence": [
+        "member of Administrators",
+        "names: Service Monitor, svcmon, svcmon@VSPHERE.LOCAL"
+      ],
+      "basis": {
+        "quote": "Look for unknown or service-style accounts such as \"Service Monitor\" (svcmon) and remove any not tied to an approved change, as patching does not remove planted accounts.",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    },
+    {
+      "rule_id": "VSA304",
+      "severity": "low",
+      "title": "Failed SASL binds with error 49 from outside the admin networks",
+      "subject": "203.0.113.50",
+      "where": "vmdird-syslog.log",
+      "when": "2026-11-29T03:12:44Z",
+      "evidence": [
+        "1 failed SASL bind(s), error 49",
+        "first 2026-11-29T03:12:44Z, last 2026-11-29T03:12:44Z",
+        "Bind DN: cn=Administrator,cn=Users,dc=vsphere,dc=local"
+      ],
+      "basis": {
+        "quote": "The exploit claims the SSO administrator identity in a SASL SRP bind and then sends a deliberately invalid proof made of 20 zero bytes.",
+        "source": "https://www.hivepro.com/threat-advisory/ai-driven-actor-hijacks-vcenter-sso-via-cve-2026-123903"
+      }
+    }
+  ],
+  "collection_log": [
+    {
+      "file": "sso-2026-12-02.ldif",
+      "kind": "ldif",
+      "bytes": 3102,
+      "sha256": "de58fafb67b97a37cae22696d72327a982b3bd06590dfda2b2fa7b269c882f35",
+      "mtime_utc": "2026-12-16T17:23:20Z"
+    },
+    {
+      "file": "vami-access.log",
+      "kind": "text",
+      "bytes": 94,
+      "sha256": "1b6195945e67a4f02f6f4b042bd6c3407174500c6ceaf44ffe9135462e21744e",
+      "mtime_utc": "2026-12-16T17:23:20Z"
+    },
+    {
+      "file": "vmdird-syslog.log",
+      "kind": "text",
+      "bytes": 1229,
+      "sha256": "d6ad2b76f147d49b68e260a34b4b475d82e495473d7959d6289f5882804a5498",
+      "mtime_utc": "2026-12-16T17:23:20Z"
+    }
+  ],
+  "disclaimer": "Engineering checklist, not legal advice. A triage label, not a verdict."
+}

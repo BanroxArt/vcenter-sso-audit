@@ -1,0 +1,6 @@
+2026-11-29T03:10:02.114Z info vmdird  t@140212345: Modify Entry (cn=vpxd-extension,cn=ServicePrincipals,dc=vsphere,dc=local)(from 127.0.0.1)(by cn=Administrator,cn=Users,dc=vsphere,dc=local)(via Ext)(USN 88120,0) (conv Time: 0)
+2026-11-29T03:12:44.871Z info vmdird  t@140212345: Bind Request Failed (203.0.113.50) error 49: Protocol version: 3, Bind DN: "cn=Administrator,cn=Users,dc=vsphere,dc=local", Method: SASL
+2026-11-29T03:12:45.020Z info vmdird  t@140212345: Add Entry (cn=Service Monitor,cn=Users,dc=vsphere,dc=local)(from 203.0.113.50)(by cn=Administrator,cn=Users,dc=vsphere,dc=local)(via Ext)(USN 4123,0) (conv Time: 0)
+2026-11-29T03:12:46.309Z info vmdird  t@140212345: Modify Entry (cn=Administrators,cn=Builtin,dc=vsphere,dc=local)(from 203.0.113.50)(by cn=Administrator,cn=Users,dc=vsphere,dc=local)(via Ext)(USN 4123,0) (conv Time: 0)
+2026-11-29T03:14:02.550Z info vmdird  t@140212345: Modify Entry (cn=Service Monitor,cn=Users,dc=vsphere,dc=local)(from 127.0.0.1)(by svcmon@vsphere.local)(via Ext)(USN 88131,0) (conv Time: 0)
+2026-11-29T03:20:13.002Z info vmdird  t@140212345: Bind Request Failed (198.51.100.23) error 49: Protocol version: 3, Bind DN: "cn=Dana Ruiz,cn=Users,dc=vsphere,dc=local", Method: SASL

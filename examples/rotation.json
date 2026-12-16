@@ -1,0 +1,32 @@
+{
+  "verdict": "rotated",
+  "signing_before": [
+    "ef09fded4c125c061282802a604d6c9f67c8c814ef811fa95c7c9505ff965a92"
+  ],
+  "signing_after": [
+    "dea5d3748375b5ac925d34a7b682194764b1ef56126c9a1158b11fab5691d7b0"
+  ],
+  "reused": [],
+  "trusted_added": [],
+  "trusted_removed": [],
+  "members_added": {},
+  "members_removed": {
+    "Administrators": [
+      "cn=service monitor,cn=users,dc=vsphere,dc=local"
+    ]
+  },
+  "accounts_added": [],
+  "accounts_removed": [
+    "cn=Service Monitor,cn=Users,dc=vsphere,dc=local"
+  ],
+  "idp_hosts_before": [
+    "dc1.corp.example.test"
+  ],
+  "idp_hosts_after": [
+    "dc1.corp.example.test"
+  ],
+  "after_leaf_not_before": [
+    "2026-12-03T17:00:00Z"
+  ],
+  "notes": []
+}

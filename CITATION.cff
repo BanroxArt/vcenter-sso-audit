@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it using these metadata.
+type: software
+title: vcenter-sso-audit
+abstract: >-
+  Offline audit of an LDIF export of the vCenter Single Sign-On directory and the vmdird log after
+  the vmdir authentication bypasses CVE-2026-123903, CVE-2026-123890 and CVE-2026-59309. Reports
+  privileged group members created in the exposure window or missing from an approved list, the
+  account names published by Hive Pro and Mandiant, an STS signing certificate issued before the
+  fix, repointed identity sources and new relying parties, and directory writes made from an
+  address right after its SASL bind failed with error 49. A rotation command compares exports
+  taken before and after remediation. Secret attribute values are dropped while parsing. Output is
+  a triage label, not a verdict. Engineering checklist, not legal advice. Tested on synthetic data
+  only.
+authors:
+  - family-names: Akopian
+    given-names: Art
+    affiliation: Banrox Inc.
+    email: opensource@banrox.com
+    orcid: "https://orcid.org/0009-0005-9105-2459"
+repository-code: https://github.com/BanroxArt/vcenter-sso-audit
+license: MIT
+version: 0.1.0
+date-released: 2026-12-16
+keywords:
+  - vcenter
+  - vmdir
+  - vsphere-sso
+  - golden-saml
+  - cisa-kev
+  - incident-response
+  - dfir
+  - ldif
