@@ -48,7 +48,10 @@ def before() -> str:
 
 def after() -> str:
     new_sts = tenant_cred(
-        1, cert("ssoserverSign", d(2026, 12, 3, 17), serial=8), d(2026, 12, 3, 17), cert("CA", d(2024, 3, 1))
+        1,
+        cert("ssoserverSign", d(2026, 12, 3, 17), serial=8, key=b"n"),
+        d(2026, 12, 3, 17),
+        cert("CA", d(2024, 3, 1)),
     )
     return baseline_ldif().replace(OLD_STS, new_sts)
 

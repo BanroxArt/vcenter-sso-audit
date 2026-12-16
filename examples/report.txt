@@ -1,7 +1,7 @@
 vcenter-sso-audit 0.1.0
 triage label: compromise_likely
 
-window: since 2026-09-01T00:00:00Z, patched 2026-12-01T00:00:00Z
+window: since 2026-07-01T00:00:00Z, end 2026-12-01T00:00:00Z (patched 2026-12-01T00:00:00Z)
 directory: 9 entries, 3 accounts, 6 privileged memberships in 4 groups
   STS signing leaf ssoserverSign notBefore 2025-01-10T00:00:00Z sha256 ef09fded4c125c06...
 vmdird log: 6 lines recognised, 2 bind failures, 4 writes via Ext, 2026-11-29T03:10:02Z to 2026-11-29T03:20:13Z
@@ -18,26 +18,26 @@ VSA104 [high] Account matches a published attacker account name
       dn: cn=Service Monitor,cn=Users,dc=vsphere,dc=local
       member of Administrators
 VSA301 [high] Directory write from an address right after its SASL bind failed with error 49
-  - 203.0.113.50 (vmdird-syslog.log:3 at 2026-11-29T03:12:45Z)
-      Add Entry cn=Service Monitor,cn=Users,dc=vsphere,dc=local from 203.0.113.50 by cn=Administrator,cn=Users,dc=vsphere,dc=local
+  - 203[.]0[.]113[.]50 (vmdird-syslog.log:3 at 2026-11-29T03:12:45Z)
+      Add Entry cn=Service Monitor,cn=Users,dc=vsphere,dc=local from 203[.]0[.]113[.]50 by cn=Administrator,cn=Users,dc=vsphere,dc=local
       0s after SASL bind failure (error 49, Bind DN "cn=Administrator,cn=Users,dc=vsphere,dc=local") at vmdird-syslog.log:2
       successful binds visible in log: no (auth debug off?)
-  - 203.0.113.50 (vmdird-syslog.log:4 at 2026-11-29T03:12:46Z)
-      Modify Entry cn=Administrators,cn=Builtin,dc=vsphere,dc=local from 203.0.113.50 by cn=Administrator,cn=Users,dc=vsphere,dc=local
+  - 203[.]0[.]113[.]50 (vmdird-syslog.log:4 at 2026-11-29T03:12:46Z)
+      Modify Entry cn=Administrators,cn=Builtin,dc=vsphere,dc=local from 203[.]0[.]113[.]50 by cn=Administrator,cn=Users,dc=vsphere,dc=local
       1s after SASL bind failure (error 49, Bind DN "cn=Administrator,cn=Users,dc=vsphere,dc=local") at vmdird-syslog.log:2
       successful binds visible in log: no (auth debug off?)
 VSA302 [high] Account or privileged group write from outside the admin networks
-  - 203.0.113.50 (vmdird-syslog.log:3 at 2026-11-29T03:12:45Z)
+  - 203[.]0[.]113[.]50 (vmdird-syslog.log:3 at 2026-11-29T03:12:45Z)
       Add Entry (account) cn=Service Monitor,cn=Users,dc=vsphere,dc=local
       by cn=Administrator,cn=Users,dc=vsphere,dc=local
-  - 203.0.113.50 (vmdird-syslog.log:4 at 2026-11-29T03:12:46Z)
+  - 203[.]0[.]113[.]50 (vmdird-syslog.log:4 at 2026-11-29T03:12:46Z)
       Modify Entry (privileged group) cn=Administrators,cn=Builtin,dc=vsphere,dc=local
       by cn=Administrator,cn=Users,dc=vsphere,dc=local
 VSA305 [high] Log line names a published attacker account
   - cn=Service Monitor,cn=Users (vmdird-syslog.log:3 at 2026-11-29T03:12:45Z)
-      2026-11-29T03:12:45.020Z info vmdird t@140212345: Add Entry (cn=Service Monitor,cn=Users,dc=vsphere,dc=local)(from 203.0.113.50)(by cn=Administrator,cn=Users,dc=vsphere,dc=local)(via Ext)(USN 4123,0) (conv Time: 0)
+      2026-11-29T03:12:45.020Z info vmdird t@140212345: Add Entry (cn=Service Monitor,cn=Users,dc=vsphere,dc=local)(from 203[.]0[.]113[.]50)(by cn=Administrator,cn=Users,dc=vsphere,dc=local)(via Ext)(USN 4123,0) (conv Time: 0)
   - cn=Service Monitor,cn=Users (vmdird-syslog.log:5 at 2026-11-29T03:14:02Z)
-      2026-11-29T03:14:02.550Z info vmdird t@140212345: Modify Entry (cn=Service Monitor,cn=Users,dc=vsphere,dc=local)(from 127.0.0.1)(by svcmon@vsphere.local)(via Ext)(USN 88131,0) (conv Time: 0)
+      2026-11-29T03:14:02.550Z info vmdird t@140212345: Modify Entry (cn=Service Monitor,cn=Users,dc=vsphere,dc=local)(from 127[.]0[.]0[.]1)(by svcmon@vsphere.local)(via Ext)(USN 88131,0) (conv Time: 0)
 VSA101 [medium] Privileged group member not on the approved list
   - Service Monitor (sso-2026-12-02.ldif)
       member of Administrators
@@ -51,18 +51,19 @@ VSA201 [medium] STS signing certificate issued before the end of the exposure wi
       leaf notBefore 2025-01-10T00:00:00Z, window end 2026-12-01T00:00:00Z
       subject CN ssoserverSign
       sha256 ef09fded4c125c061282802a604d6c9f67c8c814ef811fa95c7c9505ff965a92
-VSA403 [medium] SSH enabled through the appliance management API
-  - ssh enable (vami-access.log:1)
-      203[.]0[.]113[.]50 - - [29/Nov/2026:03:31:09 +0000] "PUT /rest/appliance/access/ssh HTTP/1.1" 401 0
 VSA106 [low] Service-style name in a privileged group
   - Service Monitor (sso-2026-12-02.ldif)
       member of Administrators
       names: Service Monitor, svcmon, svcmon@VSPHERE.LOCAL
 VSA304 [low] Failed SASL binds with error 49 from outside the admin networks
-  - 203.0.113.50 (vmdird-syslog.log at 2026-11-29T03:12:44Z)
+  - 203[.]0[.]113[.]50 (vmdird-syslog.log at 2026-11-29T03:12:44Z)
       1 failed SASL bind(s), error 49
       first 2026-11-29T03:12:44Z, last 2026-11-29T03:12:44Z
       Bind DN: cn=Administrator,cn=Users,dc=vsphere,dc=local
+VSA403 [low] SSH enabled through the appliance management API
+  - ssh enable attempt, HTTP 401 (vami-access.log:1)
+      203[.]0[.]113[.]50 - - [29/Nov/2026:03:31:09 +0000] "PUT /rest/appliance/access/ssh HTTP/1.1" 401 0
+      HTTP 401: the request was refused or failed, so SSH was not enabled by it
 
 files read: 3 (hashes in the JSON collection_log)
 Engineering checklist, not legal advice. A triage label, not a verdict.

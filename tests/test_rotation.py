@@ -20,7 +20,10 @@ def write(tmp: Path, name: str, text: str) -> Path:
 def test_rotated(tmp_path: Path) -> None:
     before = write(tmp_path, "b.ldif", baseline_ldif())
     new = tenant_cred(
-        1, cert("ssoserverSign", d(2026, 12, 3), serial=8), d(2026, 12, 3), cert("CA", d(2024, 3, 1))
+        1,
+        cert("ssoserverSign", d(2026, 12, 3), serial=8, key=b"n"),
+        d(2026, 12, 3),
+        cert("CA", d(2024, 3, 1)),
     )
     after = write(tmp_path, "a.ldif", baseline_ldif().replace(OLD, new))
     r = compare(before, after)

@@ -19,3 +19,6 @@ dist/
 
 # Synthetic example logs are part of the repo.
 !examples/case/logs/*.log
+
+# Lock file from local uv runs. The other BanroxArt repos do not carry one.
+uv.lock

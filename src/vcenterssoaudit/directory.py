@@ -73,6 +73,7 @@ class Directory:
     entries: int = 0
     accounts: dict[str, Account] = field(default_factory=dict)
     groups: dict[str, Entry] = field(default_factory=dict)  # norm dn -> entry (privileged only)
+    all_groups: dict[str, Entry] = field(default_factory=dict)  # norm dn -> entry (every group)
     credentials: list[Credential] = field(default_factory=list)
     trusted_chains: list[Credential] = field(default_factory=list)
     idstores: list[Entry] = field(default_factory=list)
@@ -123,8 +124,10 @@ def build(entries: Iterable[Entry], opts: Options) -> Directory:
             for attr in ("sAMAccountName", "userPrincipalName", "displayName", "cn"):
                 names += [v for v in e.all(attr) if v not in names]
             d.accounts[nd] = Account(e.dn, names, created, modified, oc)
-        if "group" in oc and is_privileged_group(dn_rdn_value(e.dn), opts.extra_groups):
-            d.groups[nd] = e
+        if "group" in oc:
+            d.all_groups[nd] = e
+            if is_privileged_group(dn_rdn_value(e.dn), opts.extra_groups):
+                d.groups[nd] = e
         if TENANT_CRED_CLASS in oc:
             d.credentials.append(_credential(e))
         if TRUSTED_CHAIN_CLASS in oc:
@@ -136,6 +139,27 @@ def build(entries: Iterable[Entry], opts: Options) -> Directory:
         if RP_CLASS in oc:
             d.relying_parties.append(e)
     return d
+
+
+def connection_hosts(value: str) -> list[str]:
+    """Every host in a vmwSTSConnectionStrings value.
+
+    The attribute is multi-valued, but one value can still hold several URLs
+    separated by spaces, commas or semicolons. Each part is parsed on its own,
+    so a second URL cannot hide behind the first.
+    """
+    hosts: list[str] = []
+    for part in re.split(r"[\s,;]+", value.strip()):
+        if not part:
+            continue
+        host = (urlsplit(part).hostname or "").lower()
+        if not host and "://" not in part:
+            # A bare host, possibly with a port.
+            bare = part.strip("[]") if part.startswith("[") else part.split(":", 1)[0]
+            host = bare.lower()
+        if host and host not in hosts:
+            hosts.append(host)
+    return hosts
 
 
 def published_name(names: Iterable[str]) -> str | None:
@@ -157,6 +181,29 @@ def _after(dt: datetime | None, since: datetime) -> bool:
     return dt is not None and dt >= since
 
 
+def members(d: Directory, top: Entry) -> list[tuple[str, list[str]]]:
+    """Members of a privileged group, nested groups expanded.
+
+    Returns (member DN, path) pairs. The path starts with the member's own
+    group and ends with the privileged group, so a direct member has a path of
+    one name. A group already on the current path is not entered again, which
+    stops cycles such as A in B in A.
+    """
+    out: list[tuple[str, list[str]]] = []
+    top_name = dn_rdn_value(top.dn)
+
+    def walk(g: Entry, path: list[str], seen: frozenset[str]) -> None:
+        for m in g.all("member"):
+            nm = norm_dn(m)
+            out.append((m, path))
+            sub = d.all_groups.get(nm)
+            if sub is not None and nm not in seen:
+                walk(sub, [dn_rdn_value(sub.dn), *path], seen | {nm})
+
+    walk(top, [top_name], frozenset({norm_dn(top.dn)}))
+    return out
+
+
 def check(d: Directory, opts: Options, where: str) -> list[Finding]:
     out: list[Finding] = []
     since = opts.since
@@ -166,36 +213,42 @@ def check(d: Directory, opts: Options, where: str) -> list[Finding]:
         _, gmod = _times(g)
         if _after(gmod, since):
             out.append(Finding("VSA105", gname, [f"modifyTimeStamp {iso(gmod)}", f"dn: {g.dn}"], where, gmod))
-        for m in g.all("member"):
-            member_of.setdefault(norm_dn(m), []).append(gname)
-            acct = d.accounts.get(norm_dn(m))
-            if acct is None and norm_dn(m) not in d.all_dns:
-                out.append(
-                    Finding("VSA108", m, [f"member of {gname}", "no entry with this DN in the export"], where)
-                )
+        for m, path in members(d, g):
+            nm = norm_dn(m)
+            nested = len(path) > 1
+            via = "member of " + " via ".join(path)
+            member_of.setdefault(nm, []).append(gname)
+            acct = d.accounts.get(nm)
+            if acct is None and nm not in d.all_dns:
+                out.append(Finding("VSA108", m, [via, "no entry with this DN in the export"], where))
+                if nested:
+                    continue
             label = dn_rdn_value(m)
-            if opts.have_approved:
-                if not _approved(acct, m, opts):
-                    out.append(Finding("VSA101", label, [f"member of {gname}", f"dn: {m}"], where))
-            else:
-                out.append(Finding("VSA102", label, [f"member of {gname}", f"dn: {m}"], where))
+            # A nested group that is not itself privileged is the route, not an account.
+            nested_group = nested and nm in d.all_groups and acct is None
+            if not nested_group:
+                if opts.have_approved:
+                    if not _approved(acct, m, opts):
+                        out.append(Finding("VSA101", label, [via, f"dn: {m}"], where))
+                else:
+                    out.append(Finding("VSA102", label, [via, f"dn: {m}"], where))
             if acct and _after(acct.created, since):
                 out.append(
                     Finding(
                         "VSA103",
                         label,
-                        [f"member of {gname}", f"createTimeStamp {iso(acct.created)}", f"dn: {m}"],
+                        [via, f"createTimeStamp {iso(acct.created)}", f"dn: {m}"],
                         where,
                         acct.created,
                     )
                 )
             names = acct.names if acct else [label]
-            if SERVICE_WORDS.search(" ".join(names)) and not (
-                opts.have_approved and _approved(acct, m, opts)
+            if (
+                not nested_group
+                and SERVICE_WORDS.search(" ".join(names))
+                and not (opts.have_approved and _approved(acct, m, opts))
             ):
-                out.append(
-                    Finding("VSA106", label, [f"member of {gname}", "names: " + ", ".join(names)], where)
-                )
+                out.append(Finding("VSA106", label, [via, "names: " + ", ".join(names)], where))
     for nd, acct in d.accounts.items():
         hit = published_name(acct.names)
         if hit:
@@ -233,7 +286,17 @@ def check(d: Directory, opts: Options, where: str) -> list[Finding]:
 
 
 def window_end(opts: Options) -> datetime:
-    return opts.patched_on if opts.patched_on and opts.patched_on > opts.since else opts.since
+    """End of the exposure window: --patched-on, else the scan time.
+
+    Without --patched-on the appliance may still be unpatched, so the window
+    stays open until the scan. Falling back to --since would let a signing
+    certificate issued in the middle of the exposure pass VSA201.
+    """
+    if opts.patched_on is not None:
+        return opts.patched_on if opts.patched_on > opts.since else opts.since
+    if opts.scanned_at is not None and opts.scanned_at > opts.since:
+        return opts.scanned_at
+    return opts.since
 
 
 def _check_sts(d: Directory, opts: Options, where: str) -> list[Finding]:
@@ -254,7 +317,8 @@ def _check_sts(d: Directory, opts: Options, where: str) -> list[Finding]:
                     "VSA201",
                     name,
                     [
-                        f"leaf notBefore {iso(nb)}, window end {iso(end)}",
+                        f"leaf notBefore {iso(nb)}, window end {iso(end)}"
+                        + ("" if opts.patched_on else " (scan time; --patched-on not given)"),
                         f"subject CN {leaf.subject_cn}",
                         f"sha256 {leaf.sha256}",
                     ],
@@ -280,11 +344,11 @@ def _check_sts(d: Directory, opts: Options, where: str) -> list[Finding]:
         created, modified = _times(e)
         if opts.allowed_idp_hosts:
             for url in e.all("vmwSTSConnectionStrings"):
-                host = (urlsplit(url.strip()).hostname or "").lower()
-                if host and host not in opts.allowed_idp_hosts:
-                    out.append(
-                        Finding("VSA203", name, [f"connection string host {host}", f"dn: {e.dn}"], where)
-                    )
+                for host in connection_hosts(url):
+                    if host not in opts.allowed_idp_hosts:
+                        out.append(
+                            Finding("VSA203", name, [f"connection string host {host}", f"dn: {e.dn}"], where)
+                        )
         stamp = modified if _after(modified, since) else (created if _after(created, since) else None)
         if stamp is not None:
             ev = [f"createTimeStamp {iso(created)}", f"modifyTimeStamp {iso(modified)}", f"dn: {e.dn}"]
@@ -329,8 +393,7 @@ def summary(d: Directory) -> dict[str, object]:
             {
                 "dn": e.dn,
                 "hosts": sorted(
-                    {(urlsplit(u.strip()).hostname or "").lower() for u in e.all("vmwSTSConnectionStrings")}
-                    - {""}
+                    {h for u in e.all("vmwSTSConnectionStrings") for h in connection_hosts(u)} - {""}
                 ),
             }
             for e in d.idstores

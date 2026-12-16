@@ -8,8 +8,9 @@ from typing import Any
 from vcenterssoaudit import __version__
 from vcenterssoaudit.analyse import Result
 from vcenterssoaudit.rotation import RotationResult
-from vcenterssoaudit.rules import RULES
+from vcenterssoaudit.rules import RULES, severity_of
 from vcenterssoaudit.sources import SOURCES, Q
+from vcenterssoaudit.textio import defang
 from vcenterssoaudit.timeutil import iso
 
 NOTE = "Engineering checklist, not legal advice. A triage label, not a verdict."
@@ -31,12 +32,12 @@ def to_json(res: Result) -> dict[str, Any]:
         "findings": [
             {
                 "rule_id": f.rule_id,
-                "severity": RULES[f.rule_id].severity,
+                "severity": severity_of(f),
                 "title": RULES[f.rule_id].title,
-                "subject": f.subject,
+                "subject": defang(f.subject),
                 "where": f.where,
                 "when": iso(f.when),
-                "evidence": f.evidence,
+                "evidence": [defang(e) for e in f.evidence],
                 "basis": {
                     "quote": Q[RULES[f.rule_id].basis].text,
                     "source": SOURCES[Q[RULES[f.rule_id].basis].source].url,
@@ -55,7 +56,10 @@ def to_json(res: Result) -> dict[str, Any]:
 def to_text(res: Result) -> str:
     out = [f"vcenter-sso-audit {__version__}", f"triage label: {res.label}", ""]
     o = res.options
-    out.append(f"window: since {o['since']}" + (f", patched {o['patched_on']}" if o["patched_on"] else ""))
+    out.append(
+        f"window: since {o['since']}, end {o['window_end']}"
+        + (f" (patched {o['patched_on']})" if o["patched_on"] else " (scan time, --patched-on not given)")
+    )
     d = res.directory
     if d:
         out.append(
@@ -79,15 +83,19 @@ def to_text(res: Result) -> str:
     if not res.findings:
         out.append("no findings")
     current = None
+    last_sev = None
     for f in res.findings:
         r = RULES[f.rule_id]
         if r.rule_id != current:
             current = r.rule_id
-            out.append(f"{r.rule_id} [{r.severity}] {r.title}")
+            out.append(f"{r.rule_id} [{severity_of(f)}] {r.title}")
+        elif severity_of(f) != last_sev:
+            out.append(f"{r.rule_id} [{severity_of(f)}] {r.title}")
+        last_sev = severity_of(f)
         when = f" at {iso(f.when)}" if f.when else ""
-        out.append(f"  - {f.subject} ({f.where}{when})")
+        out.append(f"  - {defang(f.subject)} ({f.where}{when})")
         for ev in f.evidence:
-            out.append(f"      {ev}")
+            out.append(f"      {defang(ev)}")
     out += ["", f"files read: {len(res.items)} (hashes in the JSON collection_log)", NOTE]
     return "\n".join(out) + "\n"
 
@@ -98,8 +106,12 @@ def rotation_text(r: RotationResult) -> str:
     out.append("signing leaf after:  " + (", ".join(x[:16] + "..." for x in r.signing_after) or "none"))
     if r.after_leaf_not_before:
         out.append("after leaf notBefore: " + ", ".join(r.after_leaf_not_before))
+    out.append("signing SPKI before: " + (", ".join(x[:16] + "..." for x in r.keys_before) or "none"))
+    out.append("signing SPKI after:  " + (", ".join(x[:16] + "..." for x in r.keys_after) or "none"))
     if r.reused:
         out.append("unchanged leaf: " + ", ".join(r.reused))
+    if r.keys_reused:
+        out.append("unchanged key (SubjectPublicKeyInfo): " + ", ".join(r.keys_reused))
     for g, ms in r.members_added.items():
         out.append(f"{g} gained: " + "; ".join(ms))
     for g, ms in r.members_removed.items():

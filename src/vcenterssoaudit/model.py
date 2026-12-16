@@ -13,6 +13,7 @@ class Finding:
     where: str
     when: datetime | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    severity: str | None = None  # overrides the rule's severity for this finding
 
 
 @dataclass
@@ -27,3 +28,4 @@ class Options:
     window_seconds: int = 300
     year: int | None = None
     max_bytes: int = 512 * 1024 * 1024
+    scanned_at: datetime | None = None  # end of the exposure window when --patched-on is not given

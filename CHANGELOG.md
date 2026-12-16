@@ -9,3 +9,16 @@
 - Indicator rules VSA401-VSA403: Hive Pro's address, Mandiant's BONESAW and SAWSNAKE names and tool paths, VAMI SSH enable.
 - `rotation`: signing certificate fingerprints, trusted chains, privileged membership, accounts and identity source hosts compared between two exports.
 - `rules`, `indicators` and `collect` subcommands. Text and JSON reports. Exit codes 0, 1, 2, 3.
+
+## 0.1.0, review fixes (2026-12-16, not released)
+
+- Without `--patched-on`, the exposure window now ends at the scan time instead of at `--since`, and the report says the patch date was not given.
+- `rotation` compares the SubjectPublicKeyInfo of the signing leaves. A new certificate over the same key is `not_rotated`. New `--patched-on` option: an `after` certificate issued before the patch is `not_rotated`.
+- Privileged group members are resolved through nested groups, with a guard against cycles. The evidence shows the path, for example `member of OpsTeam via Infra via Administrators`.
+- VSA306 excerpts stop at the secret attribute name, so values that follow it in a SIEM export are not printed.
+- VSA401 and VSA402 also match file names in the evidence folder. The SAWSNAKE pair matches when the two files sit in the same folder.
+- Default `--since` moved from 2026-09-01 to 2026-07-01 to cover CVE-2026-59309.
+- VSA203 checks every URL in a `vmwSTSConnectionStrings` value.
+- Addresses in every finding are defanged in text and JSON, IPv6 included.
+- VSA403 is low when the SSH enable request got a 4xx or 5xx response.
+- README: all three bypass CVEs named, CVE-2026-59309 noted as not in KEV, the crash-only CVEs kept separate, Mandiant's "suspected" kept, forgery claims limited to what the sources say, the bank sentence made conditional, and the Hive Pro indicator citation pointed at the IOC table.

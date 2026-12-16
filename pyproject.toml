@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vcenter-sso-audit"
 version = "0.1.0"
-description = "Offline audit of a vCenter SSO directory export and vmdird logs after the vmdir authentication bypasses (CVE-2026-123903, CVE-2026-123890): rogue administrators, STS signing certificate not rotated, identity sources repointed, writes that follow a failed SASL bind. Engineering checklist, not legal advice."
+description = "Offline audit of a vCenter SSO directory export and vmdird logs after the vmdir authentication bypasses (CVE-2026-123903, CVE-2026-123890, CVE-2026-59309): rogue administrators, STS signing certificate not rotated, identity sources repointed, writes that follow a failed SASL bind. Engineering checklist, not legal advice."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Art Akopian", email = "opensource@banrox.com" }]

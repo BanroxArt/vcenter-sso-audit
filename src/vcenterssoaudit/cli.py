@@ -21,9 +21,12 @@ from vcenterssoaudit.rules import FAMILIES, RULES
 from vcenterssoaudit.sources import SOURCES, Q
 from vcenterssoaudit.timeutil import parse_user_time
 
-# Mandiant dates the first known exploitation of the vmdir bypasses to early
-# September 2026, so the window opens on the first of that month by default.
-DEFAULT_SINCE = datetime(2026, 9, 1, tzinfo=UTC)
+# The earliest of the three vmdir authentication bypasses, CVE-2026-59309, was
+# disclosed on July 29, 2026, and Mandiant reports a BONESAW build timestamp of
+# July 13, 2026. The window opens on July 1, 2026 by default so that it covers
+# CVE-2026-59309 as well as the September exploitation Mandiant dates for
+# CVE-2026-123890.
+DEFAULT_SINCE = datetime(2026, 7, 1, tzinfo=UTC)
 
 SCAN_EXIT = {
     "nothing_found": 0,
@@ -95,8 +98,12 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("scan", help="audit LDIF exports and logs under one or more paths")
     s.add_argument("paths", nargs="+", type=Path)
-    s.add_argument("--since", default=None, help="start of the exposure window (default 2026-09-01)")
-    s.add_argument("--patched-on", default=None, help="date the fix went in; the window ends here")
+    s.add_argument("--since", default=None, help="start of the exposure window (default 2026-07-01)")
+    s.add_argument(
+        "--patched-on",
+        default=None,
+        help="date the fix went in; the window ends here (default: the scan time)",
+    )
     s.add_argument("--approved", help="file of approved privileged accounts (UPN, name or DN per line)")
     s.add_argument("--admin-net", action="append", default=[], help="CIDR allowed to manage vCenter")
     s.add_argument("--allow-idp-host", action="append", default=[], help="expected identity source host")
@@ -109,6 +116,11 @@ def _parser() -> argparse.ArgumentParser:
     r = sub.add_parser("rotation", help="compare LDIF exports from before and after remediation")
     r.add_argument("before", type=Path)
     r.add_argument("after", type=Path)
+    r.add_argument(
+        "--patched-on",
+        default=None,
+        help="date the fix went in; an 'after' signing certificate issued before it is not_rotated",
+    )
     r.add_argument("--json", type=Path)
     sub.add_parser("rules", help="list the rules and the sentence each one rests on")
     sub.add_parser("indicators", help="published indicators, defanged")
@@ -131,6 +143,7 @@ def _scan(a: argparse.Namespace) -> int:
         extra_groups=tuple(a.extra_group),
         window_seconds=max(1, a.window),
         year=a.year,
+        scanned_at=datetime.now(UTC).replace(microsecond=0),
         max_bytes=max(1, a.max_mb) * 1024 * 1024,
     )
     res = run(a.paths, opts)
@@ -145,7 +158,8 @@ def _rotation(a: argparse.Namespace) -> int:
     for p in (a.before, a.after):
         if not p.is_file():
             raise InputError(f"not a file: {p}")
-    res = compare(a.before, a.after)
+    patched = parse_user_time(a.patched_on) if a.patched_on else None
+    res = compare(a.before, a.after, patched)
     if a.json:
         a.json.write_text(dumps(res.to_dict()), encoding="utf-8")
     sys.stdout.write(rotation_text(res))

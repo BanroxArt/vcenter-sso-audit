@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import gzip
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ from vcenterssoaudit import directory, ldif
 from vcenterssoaudit.collect import Item, head_text, item_for, walk
 from vcenterssoaudit.iocs import IocScanner
 from vcenterssoaudit.model import Finding, Options
-from vcenterssoaudit.rules import HIGH, MEDIUM, RULES, SEVERITY_ORDER
+from vcenterssoaudit.rules import HIGH, MEDIUM, RULES, SEVERITY_ORDER, severity_of
 from vcenterssoaudit.textio import is_gzip, iter_lines
 from vcenterssoaudit.timeutil import iso
 from vcenterssoaudit.vmdirlog import LogAnalyzer
@@ -43,6 +44,8 @@ def _ldif_lines(path: Path, max_bytes: int) -> list[str]:
 
 
 def run(paths: list[Path], opts: Options) -> Result:
+    if opts.scanned_at is None:
+        opts = replace(opts, scanned_at=datetime.now(UTC).replace(microsecond=0))
     items: list[Item] = []
     entries: list[ldif.Entry] = []
     stats = ldif.LdifStats()
@@ -53,7 +56,7 @@ def run(paths: list[Path], opts: Options) -> Result:
     for path, rel in walk(paths):
         item = item_for(path, rel)
         items.append(item)
-        iocs.feed(rel, 0, rel)  # file names count as text too
+        iocs.feed_name(rel)  # file names and folders count too
         try:
             head, binary = head_text(path)
         except OSError as exc:
@@ -86,9 +89,14 @@ def run(paths: list[Path], opts: Options) -> Result:
         dir_summary["files"] = ldif_files
     findings += logs.finish()
     findings += iocs.finish()
-    findings.sort(key=lambda f: (SEVERITY_ORDER[RULES[f.rule_id].severity], f.rule_id, f.where, f.subject))
+    findings.sort(key=lambda f: (SEVERITY_ORDER[severity_of(f)], f.rule_id, f.where, f.subject))
     coverage = logs.coverage()
     label = decide(findings, bool(entries), int(str(coverage["vmdir_lines"])) > 0, len(items))
+    if entries and opts.patched_on is None:
+        notes.append(
+            "--patched-on not given: the exposure window ends at the scan time "
+            f"{iso(opts.scanned_at)}, an STS signing certificate issued before the scan is flagged (VSA201)"
+        )
     if not entries:
         notes.append("no LDIF export read: account, group and STS checks (VSA1xx, VSA2xx) did not run")
     if not coverage["vmdir_lines"]:
@@ -108,6 +116,8 @@ def run(paths: list[Path], opts: Options) -> Result:
         options={
             "since": iso(opts.since),
             "patched_on": iso(opts.patched_on),
+            "window_end": iso(directory.window_end(opts)),
+            "scanned_at": iso(opts.scanned_at),
             "approved_list": opts.have_approved,
             "approved_entries": len(opts.approved),
             "admin_nets": list(opts.admin_nets),
@@ -122,7 +132,7 @@ def run(paths: list[Path], opts: Options) -> Result:
 def decide(findings: list[Finding], have_ldif: bool, have_logs: bool, n_items: int) -> str:
     if any(RULES[f.rule_id].strong for f in findings):
         return "compromise_likely"
-    if any(RULES[f.rule_id].severity in (HIGH, MEDIUM) for f in findings):
+    if any(severity_of(f) in (HIGH, MEDIUM) for f in findings):
         return "investigate"
     if findings:
         return "leads_only"

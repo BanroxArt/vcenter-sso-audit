@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import ipaddress
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -66,7 +67,21 @@ def excerpt(text: str, limit: int = EXCERPT) -> str:
     return clean
 
 
+_V6 = re.compile(
+    r"(?<![\w:.\[\]])(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}(?:\.\d{1,3}(?:\.\d{1,3}){3})?(?![\w:.\]]|:\w)"
+)
+
+
+def _defang_v6(m: re.Match[str]) -> str:
+    try:
+        ipaddress.IPv6Address(m.group(0))
+    except ValueError:
+        return m.group(0)
+    return m.group(0).replace(":", "[:]")
+
+
 def defang(text: str) -> str:
-    """Make IPv4 addresses and URLs unclickable in report text."""
+    """Make IPv4 and IPv6 addresses and URLs unclickable in report text."""
     text = re.sub(r"\bhttps?://", lambda m: m.group(0).replace("http", "hxxp"), text)
-    return re.sub(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b", r"\1[.]\2[.]\3[.]\4", text)
+    text = re.sub(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b", r"\1[.]\2[.]\3[.]\4", text)
+    return _V6.sub(_defang_v6, text)

@@ -45,12 +45,13 @@ def cert(
     generalized: bool = False,
     issuer: str = "CA",
     bmp: bool = False,
+    key: bytes = b"k",
 ) -> bytes:
     """A structurally valid X.509 certificate with a dummy key and signature."""
     na = not_after or not_before.replace(year=not_before.year + 2)
     alg = seq(tlv(0x06, bytes.fromhex("2a864886f70d01010b")), tlv(0x05, b""))
     spki = seq(
-        seq(tlv(0x06, bytes.fromhex("2a864886f70d010101")), tlv(0x05, b"")), tlv(0x03, b"\x00" + b"k" * 16)
+        seq(tlv(0x06, bytes.fromhex("2a864886f70d010101")), tlv(0x05, b"")), tlv(0x03, b"\x00" + key * 16)
     )
     tbs = seq(
         tlv(0xA0, tlv(0x02, b"\x02")),

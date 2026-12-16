@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from vcenterssoaudit.model import Finding
+
 HIGH, MEDIUM, LOW, INFO = "high", "medium", "low", "info"
 SEVERITY_ORDER = {HIGH: 0, MEDIUM: 1, LOW: 2, INFO: 3}
 
@@ -87,3 +89,8 @@ _RULES = [
 ]
 
 RULES: dict[str, Rule] = {r.rule_id: r for r in _RULES}
+
+
+def severity_of(f: Finding) -> str:
+    """The severity of one finding: its own override, else the rule's."""
+    return f.severity or RULES[f.rule_id].severity

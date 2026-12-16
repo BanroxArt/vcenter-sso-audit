@@ -37,4 +37,4 @@ def test_ssh_enable() -> None:
     got = scan(
         ['203.0.113.50 - - "PUT /rest/appliance/access/ssh HTTP/1.1" 200', '"GET /rest/appliance/access/ssh"']
     )
-    assert got == [("VSA403", "ssh enable")]
+    assert got == [("VSA403", "ssh enable, HTTP 200")]

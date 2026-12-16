@@ -27,7 +27,7 @@ from vcenterssoaudit.directory import is_privileged_group
 from vcenterssoaudit.ldif import dn_rdn_value, norm_dn, split_dn
 from vcenterssoaudit.model import Finding, Options
 from vcenterssoaudit.netutil import IPAddress, IPNetwork, in_nets, parse_ip, parse_nets
-from vcenterssoaudit.textio import excerpt
+from vcenterssoaudit.textio import defang, excerpt
 from vcenterssoaudit.timeutil import iso, parse_log_time
 
 BIND_FAIL = re.compile(
@@ -76,6 +76,22 @@ class LogState:
     last_ok: dict[str, tuple[datetime | None, int, str]] = field(default_factory=dict)
     fail_by_ip: dict[str, list[BindFail]] = field(default_factory=dict)
     seen_published: set[str] = field(default_factory=set)
+
+
+def secret_excerpt(line: str) -> str:
+    """Excerpt of a line naming a secret attribute, cut at the attribute name.
+
+    vmdird itself does not log attribute values, but a SIEM export or a
+    forwarded audit record can carry the request body. Keep the text up to and
+    including the first secret attribute name and drop the rest, unless what
+    follows is plainly a DN.
+    """
+    m = SECRET_IN_LOG.search(line)
+    if m is None:
+        return defang(excerpt(line))
+    if not line[m.end() :].strip():
+        return defang(excerpt(line))
+    return defang(excerpt(line[: m.end()])) + " [cut after attribute name]"
 
 
 def _local(ip: IPAddress | None) -> bool:
@@ -130,7 +146,7 @@ class LogAnalyzer:
             key = f"{where}:{no}"
             if key not in st.seen_published:
                 st.seen_published.add(key)
-                self.findings.append(Finding("VSA305", m.group(0), [excerpt(line)], loc, when))
+                self.findings.append(Finding("VSA305", m.group(0), [defang(excerpt(line))], loc, when))
         if SECRET_IN_LOG.search(line):
             self._secret(line, no, where)
         b = BIND_FAIL.search(line)
@@ -165,7 +181,9 @@ class LogAnalyzer:
             ip = parse_ip(raw)
             if ip is not None and not ip.is_loopback:
                 when = parse_log_time(line, self.opts.year)
-                self.findings.append(Finding("VSA306", str(ip), [excerpt(line)], f"{where}:{no}", when))
+                self.findings.append(
+                    Finding("VSA306", defang(str(ip)), [secret_excerpt(line)], f"{where}:{no}", when)
+                )
                 return
 
     def _write(self, e: re.Match[str], line: str, no: int, where: str, when: datetime | None) -> None:
@@ -192,7 +210,7 @@ class LogAnalyzer:
                     else f"{no - fail.line} lines after"
                 )
                 ev = [
-                    f"{e['op']} Entry {dn} from {ipkey} by {e['by']}",
+                    defang(f"{e['op']} Entry {dn} from {ipkey} by {e['by']}"),
                     f'{gap} SASL bind failure (error 49, Bind DN "{fail.dn}") at {fail.where}:{fail.line}',
                     "successful binds visible in log: "
                     + ("yes" if st.bind_successes else "no (auth debug off?)"),
@@ -205,7 +223,7 @@ class LogAnalyzer:
                             e["by"],
                             [
                                 f"bind as this DN from {ipkey} failed; no successful bind logged",
-                                excerpt(line),
+                                defang(excerpt(line)),
                             ],
                             loc,
                             when,

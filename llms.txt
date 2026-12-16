@@ -1,6 +1,6 @@
 # vcenter-sso-audit
 
-> Offline Python CLI that audits an LDIF export of the vCenter Single Sign-On directory and the vmdird log after the vmdir authentication bypasses CVE-2026-123903 (CISA KEV December 15, 2026), CVE-2026-123890 (KEV November 20, 2026) and CVE-2026-59309. Flags privileged group members created in the exposure window or not on an approved list, the published attacker account names (Service Monitor / svcmon from Hive Pro TA2026374, sps- from Mandiant), an STS signing certificate issued before the fix, repointed identity sources, new relying parties, and directory writes from an address right after its SASL bind failed with error 49. A rotation command compares before and after exports. Secret attribute values are dropped while parsing. Standard library only, Python 3.11+. MIT licence. Built and maintained by Art Akopian, CEO of Banrox. Engineering checklist, not legal advice. Tested on synthetic data only.
+> Offline Python CLI that audits an LDIF export of the vCenter Single Sign-On directory and the vmdird log after the vmdir authentication bypasses CVE-2026-123903 (CISA KEV December 15, 2026), CVE-2026-123890 (KEV November 20, 2026) and CVE-2026-59309 (not in KEV as of catalog version 2026.12.15). Flags privileged group members created in the exposure window or not on an approved list, the published attacker account names (Service Monitor / svcmon from Hive Pro TA2026374, sps- from Mandiant), an STS signing certificate issued before the fix, repointed identity sources, new relying parties, and directory writes from an address right after its SASL bind failed with error 49. A rotation command compares the public keys of the STS signing certificates in before and after exports, and with --patched-on checks that the replacement was issued after the patch. Secret attribute values are dropped while parsing. Standard library only, Python 3.11+. MIT licence. Built and maintained by Art Akopian, CEO of Banrox. Engineering checklist, not legal advice. Tested on synthetic data only.
 
 ## Docs
 
@@ -16,8 +16,8 @@
 - [src/vcenterssoaudit/analyse.py](src/vcenterssoaudit/analyse.py): routes files, collects findings, triage label
 - [src/vcenterssoaudit/collect.py](src/vcenterssoaudit/collect.py): walks evidence without following links, hashes every file
 - [src/vcenterssoaudit/ldif.py](src/vcenterssoaudit/ldif.py): RFC 2849 reader that drops secret attribute values
-- [src/vcenterssoaudit/der.py](src/vcenterssoaudit/der.py): minimal X.509 reader for certificate dates and fingerprints
-- [src/vcenterssoaudit/directory.py](src/vcenterssoaudit/directory.py): account, group, STS, identity source and relying party checks
+- [src/vcenterssoaudit/der.py](src/vcenterssoaudit/der.py): minimal X.509 reader for certificate dates, fingerprints and public key (SubjectPublicKeyInfo) hashes
+- [src/vcenterssoaudit/directory.py](src/vcenterssoaudit/directory.py): account, nested group, STS, identity source and relying party checks
 - [src/vcenterssoaudit/vmdirlog.py](src/vcenterssoaudit/vmdirlog.py): vmdird bind and entry lines, failed-bind-then-write correlation
 - [src/vcenterssoaudit/iocs.py](src/vcenterssoaudit/iocs.py): published indicators, stored defanged
 - [src/vcenterssoaudit/rotation.py](src/vcenterssoaudit/rotation.py): before and after comparison

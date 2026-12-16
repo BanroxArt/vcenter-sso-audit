@@ -2,9 +2,10 @@
 
 Hive Pro's advice after exposure is to replace the STS signing certificate
 and key, remove planted administrators and check the identity sources. A
-patch scanner cannot show any of that. Two exports can: the signing leaf
-fingerprint must change, and the privileged groups must lose, not gain,
-members.
+patch scanner cannot show any of that. Two exports can: the public key in the
+signing leaf (its SubjectPublicKeyInfo) must change, and the privileged groups
+must lose, not gain, members. A new certificate issued over the old key is
+not a rotation, because whoever copied the key can still sign with it.
 """
 
 from __future__ import annotations
@@ -13,7 +14,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from vcenterssoaudit import directory, ldif
 from vcenterssoaudit.analyse import _ldif_lines
@@ -39,6 +39,10 @@ class RotationResult:
     idp_hosts_before: list[str] = field(default_factory=list)
     idp_hosts_after: list[str] = field(default_factory=list)
     after_leaf_not_before: list[str] = field(default_factory=list)
+    keys_before: list[str] = field(default_factory=list)
+    keys_after: list[str] = field(default_factory=list)
+    keys_reused: list[str] = field(default_factory=list)
+    patched_on: str | None = None
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -62,13 +66,11 @@ def _hosts(d: directory.Directory) -> list[str]:
     hosts: set[str] = set()
     for e in d.idstores + d.ext_idps:
         for u in e.all("vmwSTSConnectionStrings"):
-            h = (urlsplit(u.strip()).hostname or "").lower()
-            if h:
-                hosts.add(h)
+            hosts.update(directory.connection_hosts(u))
     return sorted(hosts)
 
 
-def compare(before: Path, after: Path) -> RotationResult:
+def compare(before: Path, after: Path, patched_on: datetime | None = None) -> RotationResult:
     opts = Options(since=datetime(1970, 1, 1, tzinfo=UTC))
     b = _load(before, opts)
     a = _load(after, opts)
@@ -77,9 +79,19 @@ def compare(before: Path, after: Path) -> RotationResult:
     tb = {x.sha256 for c in b.trusted_chains for x in c.certs}
     ta = {x.sha256 for c in a.trusted_chains for x in c.certs}
     reused = sorted(set(sb) & set(sa))
+    kb = sorted({c.leaf.spki_sha256 for c in b.credentials if c.leaf})
+    ka = sorted({c.leaf.spki_sha256 for c in a.credentials if c.leaf})
+    keys_reused = sorted(set(kb) & set(ka))
+    # With --patched-on, every signing leaf in the 'after' export must have
+    # been issued on or after that date. A replacement issued before the patch
+    # was itself exposed.
+    stale_after = patched_on is not None and any(
+        c.leaf is not None and (c.leaf.not_before is None or c.leaf.not_before < patched_on)
+        for c in a.credentials
+    )
     if not sb or not sa:
         verdict = "insufficient_data"
-    elif reused:
+    elif reused or keys_reused or stale_after:
         verdict = "not_rotated"
     else:
         verdict = "rotated"
@@ -98,6 +110,10 @@ def compare(before: Path, after: Path) -> RotationResult:
         after_leaf_not_before=sorted(
             iso(c.leaf.not_before) or "unknown" for c in a.credentials if c.leaf is not None
         ),
+        keys_before=kb,
+        keys_after=ka,
+        keys_reused=keys_reused,
+        patched_on=iso(patched_on),
     )
     for g in sorted(set(mb) | set(ma)):
         add = sorted(ma.get(g, set()) - mb.get(g, set()))
@@ -110,6 +126,16 @@ def compare(before: Path, after: Path) -> RotationResult:
         res.notes.append("no vmwSTSTenantCredential certificate in the 'before' export")
     if not sa:
         res.notes.append("no vmwSTSTenantCredential certificate in the 'after' export")
+    if keys_reused and not reused:
+        res.notes.append(
+            "the signing certificate changed but its public key did not: a new certificate over the "
+            "same key is not a rotation"
+        )
+    if stale_after:
+        res.notes.append(
+            "a signing certificate in the 'after' export was issued before --patched-on "
+            f"{iso(patched_on)} (or its date could not be read)"
+        )
     if res.members_added:
         res.notes.append(
             "privileged groups gained members between the two exports; check each against a change"
