@@ -6,7 +6,7 @@
     "since": "2026-07-01T00:00:00Z",
     "patched_on": "2026-12-01T00:00:00Z",
     "window_end": "2026-12-01T00:00:00Z",
-    "scanned_at": "2026-12-16T17:57:10Z",
+    "scanned_at": "2026-12-17T02:53:21Z",
     "approved_list": true,
     "approved_entries": 2,
     "admin_nets": [
@@ -44,6 +44,7 @@
           "leaf_not_before": "2025-01-10T00:00:00Z",
           "leaf_not_after": "2027-01-10T00:00:00Z",
           "leaf_subject_cn": "ssoserverSign",
+          "leaf_picked_by_rule": true,
           "certificates": 2,
           "unreadable_certificates": 0
         }
@@ -316,21 +317,21 @@
       "kind": "ldif",
       "bytes": 3102,
       "sha256": "de58fafb67b97a37cae22696d72327a982b3bd06590dfda2b2fa7b269c882f35",
-      "mtime_utc": "2026-12-16T17:57:08Z"
+      "mtime_utc": "2026-12-17T02:53:21Z"
     },
     {
       "file": "vami-access.log",
       "kind": "text",
       "bytes": 94,
       "sha256": "1b6195945e67a4f02f6f4b042bd6c3407174500c6ceaf44ffe9135462e21744e",
-      "mtime_utc": "2026-12-16T17:57:08Z"
+      "mtime_utc": "2026-12-17T02:53:21Z"
     },
     {
       "file": "vmdird-syslog.log",
       "kind": "text",
       "bytes": 1229,
       "sha256": "d6ad2b76f147d49b68e260a34b4b475d82e495473d7959d6289f5882804a5498",
-      "mtime_utc": "2026-12-16T17:57:08Z"
+      "mtime_utc": "2026-12-17T02:53:21Z"
     }
   ],
   "disclaimer": "Engineering checklist, not legal advice. A triage label, not a verdict."

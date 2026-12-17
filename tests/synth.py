@@ -46,8 +46,12 @@ def cert(
     issuer: str = "CA",
     bmp: bool = False,
     key: bytes = b"k",
+    ca: bool | None = None,
 ) -> bytes:
-    """A structurally valid X.509 certificate with a dummy key and signature."""
+    """A structurally valid X.509 certificate with a dummy key and signature.
+
+    ca adds a basicConstraints extension with that cA value.
+    """
     na = not_after or not_before.replace(year=not_before.year + 2)
     alg = seq(tlv(0x06, bytes.fromhex("2a864886f70d01010b")), tlv(0x05, b""))
     spki = seq(
@@ -61,8 +65,15 @@ def cert(
         seq(_time(not_before, generalized), _time(na, generalized)),
         name(cn, bmp),
         spki,
+        *([] if ca is None else [_basic_constraints(ca)]),
     )
     return seq(tbs, alg, tlv(0x03, b"\x00" + b"s" * 32))
+
+
+def _basic_constraints(ca: bool) -> bytes:
+    body = seq(tlv(0x01, b"\xff")) if ca else seq()
+    ext = seq(tlv(0x06, bytes.fromhex("551d13")), tlv(0x01, b"\xff"), tlv(0x04, body))
+    return tlv(0xA3, seq(ext))
 
 
 def gt(dt: datetime) -> str:

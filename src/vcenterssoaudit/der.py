@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 _OID_CN = bytes.fromhex("550403")
+_OID_BASIC_CONSTRAINTS = bytes.fromhex("551d13")
 
 
 class DerError(ValueError):
@@ -29,6 +30,7 @@ class CertInfo:
     not_before: datetime | None
     not_after: datetime | None
     spki_sha256: str
+    is_ca: bool | None = None  # basicConstraints cA, None when the extension is absent
 
 
 def _tlv(buf: bytes, pos: int) -> tuple[int, int, int, int]:
@@ -105,6 +107,31 @@ def _cn(buf: bytes, start: int, end: int) -> str | None:
     return None
 
 
+def _basic_constraints_ca(buf: bytes, tbs: list[tuple[int, int, int, int]], start: int) -> bool | None:
+    """The cA flag from basicConstraints, or None when the certificate has no such extension."""
+    for tag, _es, vs, ve in tbs[start:]:
+        if tag != 0xA3:  # [3] EXPLICIT Extensions
+            continue
+        outer = _children(buf, vs, ve)
+        if not outer or outer[0][0] != 0x30:
+            return None
+        for _t, _e, xs, xe in _children(buf, outer[0][2], outer[0][3]):
+            parts = _children(buf, xs, xe)
+            if not parts or parts[0][0] != 0x06 or buf[parts[0][2] : parts[0][3]] != _OID_BASIC_CONSTRAINTS:
+                continue
+            octets = parts[-1]
+            if octets[0] != 0x04:
+                return None
+            inner = _children(buf, octets[2], octets[3])
+            if not inner or inner[0][0] != 0x30:
+                return None
+            fields = _children(buf, inner[0][2], inner[0][3])
+            if fields and fields[0][0] == 0x01:
+                return buf[fields[0][2] : fields[0][3]] != b"\x00"
+            return False  # cA defaults to FALSE
+    return None
+
+
 def parse_certificate(blob: bytes) -> CertInfo:
     tag, _es, cs, ce = _tlv(blob, 0)
     if tag != 0x30:
@@ -138,6 +165,7 @@ def parse_certificate(blob: bytes) -> CertInfo:
         not_before=nb,
         not_after=na,
         spki_sha256=hashlib.sha256(blob[spki[1] : spki[3]]).hexdigest(),
+        is_ca=_basic_constraints_ca(blob, tbs, i + 6),
     )
 
 

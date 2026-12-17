@@ -21,9 +21,11 @@ BONESAW = re.compile(
     r"|[\w.-]+-tenantcredential-\d+\.(?:key\.pem|key\.der|leaf\.pem|chain\.pem|context\.json)"
     r"|vcenter-db-teamcheck-go|go_teamcheck"
     r"|anon_[\w.-]+_data\.mdb"
-    r"|(?<![\w/.])/tmp/(?:123|sss|dbr)(?:\.key|\.rar)?(?![\w.]))"
+    r"|(?<![\w.-])/?tmp/(?:123|sss|dbr)(?:\.key|\.rar)?(?![\w.]))"
 )
 SAWSNAKE_PAIR = ("idp_key.pem", "trusted_cert_2.pem")
+# Whole file names only: idp_key.pem.txt or my_trusted_cert_2.pem are not the pair.
+_SAWSNAKE_RE = {n: re.compile(r"(?i)(?<![\w.-])" + re.escape(n) + r"(?![\w-]|\.\w)") for n in SAWSNAKE_PAIR}
 SSH_ENABLE = re.compile(r"(?i)\bPUT\s+\S*/(?:rest|api)/appliance/access/ssh\b")
 # Common or combined access log format: "PUT /path HTTP/1.1" 401 0
 HTTP_STATUS = re.compile(r'"\s+(\d{3})(?:\s|$)')
@@ -52,7 +54,7 @@ class IocScanner:
     def _match(self, text: str, loc: str, pair_key: str, is_name: bool) -> None:
         low = text.lower()
         if not any(
-            t in low for t in ("23.95", "tenant", "teamcheck", "_data.mdb", "/tmp/", "appliance", ".pem")
+            t in low for t in ("23.95", "tenant", "teamcheck", "_data.mdb", "tmp/", "appliance", ".pem")
         ):
             return
         m = _ADDR_RE.search(text)
@@ -76,7 +78,7 @@ class IocScanner:
                     Finding("VSA403", f"ssh enable attempt, HTTP {status}", ev, loc, severity=LOW)
                 )
         for name in SAWSNAKE_PAIR:
-            if name in low:
+            if _SAWSNAKE_RE[name].search(text):
                 self._pair.setdefault(pair_key, {})[name] = loc
 
     def feed(self, line: str, no: int, where: str) -> None:

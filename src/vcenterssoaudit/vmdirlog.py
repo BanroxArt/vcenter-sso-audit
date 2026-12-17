@@ -47,7 +47,8 @@ PUBLISHED_IN_LOG = re.compile(
     r"|\bsvcmon@|cn=sps-[^,)]*|\bsps-[a-z0-9._-]*@)"
 )
 SECRET_IN_LOG = re.compile(r"(?i)\b(vmwSTSPrivateKey|krbPrincipalKey|vmwSRPSecret)\b")
-IP_ANYWHERE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+# Splits a line into runs that could be an address, IPv4 or IPv6, with an optional port.
+ADDR_SPLIT = re.compile(r"[^0-9A-Fa-f:.\[\]]+")
 ACCOUNT_CONTAINERS = ("cn=users", "cn=serviceprincipals", "cn=computers")
 INVALID_CREDENTIALS = "49"
 MAX_LINE_GAP = 2000  # used only when lines carry no timestamp
@@ -78,20 +79,48 @@ class LogState:
     seen_published: set[str] = field(default_factory=set)
 
 
-def secret_excerpt(line: str) -> str:
-    """Excerpt of a line naming a secret attribute, cut at the attribute name.
+def secret_attributes(line: str) -> list[str]:
+    """Secret attribute names on a line, each once, in the order they appear."""
+    out: list[str] = []
+    for m in SECRET_IN_LOG.finditer(line):
+        if m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def line_addresses(line: str) -> list[IPAddress]:
+    """Every IPv4 or IPv6 address on a line, with ports and brackets allowed.
+
+    Timestamps such as 03:13:10 or 03:13:10.123 are not valid addresses and
+    drop out at parse time.
+    """
+    out: list[IPAddress] = []
+    for tok in ADDR_SPLIT.split(line):
+        if not tok or (":" not in tok and "." not in tok):
+            continue
+        for cand in (tok, tok.rstrip("."), tok.rstrip(".:"), tok.strip(".:[]")):
+            ip = parse_ip(cand)
+            if ip is not None:
+                if ip not in out:
+                    out.append(ip)
+                break
+    return out
+
+
+def secret_evidence(when: datetime | None, ip: IPAddress, attrs: list[str]) -> list[str]:
+    """What VSA306 reports: time, address and attribute name, never any other text from the line.
 
     vmdird itself does not log attribute values, but a SIEM export or a
-    forwarded audit record can carry the request body. Keep the text up to and
-    including the first secret attribute name and drop the rest, unless what
-    follows is plainly a DN.
+    forwarded audit record can carry the request or the result, and the value
+    can sit before the attribute name as easily as after it. So the line is
+    not quoted at all; the location (file and line number) points to it.
     """
-    m = SECRET_IN_LOG.search(line)
-    if m is None:
-        return defang(excerpt(line))
-    if not line[m.end() :].strip():
-        return defang(excerpt(line))
-    return defang(excerpt(line[: m.end()])) + " [cut after attribute name]"
+    return [
+        f"time {iso(when) or 'not parsed'}",
+        f"address {defang(str(ip))}",
+        "attribute " + ", ".join(attrs),
+        "line text not printed: it may hold key material",
+    ]
 
 
 def _local(ip: IPAddress | None) -> bool:
@@ -177,12 +206,17 @@ class LogAnalyzer:
             self._write(e, line, no, where, when)
 
     def _secret(self, line: str, no: int, where: str) -> None:
-        for raw in IP_ANYWHERE.findall(line):
-            ip = parse_ip(raw)
-            if ip is not None and not ip.is_loopback:
+        for ip in line_addresses(line):
+            if not ip.is_loopback and not ip.is_unspecified:
                 when = parse_log_time(line, self.opts.year)
                 self.findings.append(
-                    Finding("VSA306", defang(str(ip)), [secret_excerpt(line)], f"{where}:{no}", when)
+                    Finding(
+                        "VSA306",
+                        defang(str(ip)),
+                        secret_evidence(when, ip, secret_attributes(line)),
+                        f"{where}:{no}",
+                        when,
+                    )
                 )
                 return
 

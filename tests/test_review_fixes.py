@@ -209,7 +209,7 @@ def test_vsa306_never_prints_values(tmp_path: Path) -> None:
     blob = text + buf.getvalue()
     for s in SENTINELS:
         assert s not in blob
-    assert all(any("cut after attribute name" in e for e in f["evidence"]) for f in hits)
+    assert all(any("line text not printed" in e for e in f["evidence"]) for f in hits)
 
 
 # 6. File names.

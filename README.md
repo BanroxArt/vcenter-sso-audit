@@ -112,7 +112,7 @@ vmdird log:
 | VSA303 | medium | the same write from a non-loopback address (inside the admin networks, or when none were given) | CISA KEV entry |
 | VSA304 | low | failed SASL binds with error 49 from outside the admin networks, counted per address | Hive Pro |
 | VSA305 | high | line naming Service Monitor, svcmon or an `sps-` account | Hive Pro Sigma rule, Mandiant |
-| VSA306 | high | line naming vmwSTSPrivateKey, krbPrincipalKey or vmwSRPSecret together with a non-loopback address; the excerpt stops at the attribute name, so no value after it is printed | Hive Pro |
+| VSA306 | high | line naming vmwSTSPrivateKey, krbPrincipalKey or vmwSRPSecret together with a non-loopback IPv4 or IPv6 address; the finding gives the time, the address and the attribute name only, never the line text, because a value can sit before the name as easily as after it | Hive Pro |
 | VSA307 | medium | write logged as made by a DN whose bind from that address failed, when successful binds are being logged and none came from there | lightwave `by` field |
 
 Published indicators in any text file, and in the names of files in the evidence folder:
@@ -120,7 +120,7 @@ Published indicators in any text file, and in the names of files in the evidence
 | Rule | Severity | What | Source |
 | --- | --- | --- | --- |
 | VSA401 | high | Hive Pro's published address (shown defanged) | Hive Pro, "Indicators of Compromise (IOCs)" table |
-| VSA402 | high | BONESAW output names (`extracted_tenant_signer_`, `-tenantcredential-N.key.pem` and siblings, `anon_*_data.mdb`), build names, `/tmp/123`, `/tmp/sss`, `/tmp/dbr`, SAWSNAKE `idp_key.pem` with `trusted_cert_2.pem` | Mandiant |
+| VSA402 | high | BONESAW output names (`extracted_tenant_signer_`, `-tenantcredential-N.key.pem` and siblings, `anon_*_data.mdb`), build names, `/tmp/123`, `/tmp/sss`, `/tmp/dbr` (also as relative `tmp/...` paths in copied evidence), SAWSNAKE `idp_key.pem` with `trusted_cert_2.pem` as whole file names | Mandiant |
 | VSA403 | medium | `PUT .../appliance/access/ssh` in an access log; low when the response status is 4xx or 5xx, because the request did not enable SSH | Mandiant |
 
 ## Triage labels and exit codes
@@ -137,7 +137,7 @@ Usage errors exit 3. `rotation` exits 0 for `rotated`, 1 for `not_rotated`, 2 fo
 
 ## The rotation command
 
-`rotation before.ldif after.ldif` reads the `vmwSTSTenantCredential` entries in both exports and compares the SubjectPublicKeyInfo of each signing leaf, that is, the public half of the signing key. `rotated` means no public key from the `before` export is still in the `after` export. If the certificate changed but the key did not, the verdict is `not_rotated` and a note says so. With `--patched-on`, every signing certificate in the `after` export must also have been issued on or after that date; a replacement issued before the patch was itself exposed. Without `--patched-on` the dates are printed but not judged. The command cannot see the private key, so it shows that the key pair behind the certificate changed, not that nobody kept a copy of the old private key.
+`rotation before.ldif after.ldif` reads the `vmwSTSTenantCredential` entries in both exports and compares the SubjectPublicKeyInfo of each signing leaf, that is, the public half of the signing key. `rotated` means no public key from the `before` export is still in the `after` export. If the certificate changed but the key did not, the verdict is `not_rotated` and a note says so. With `--patched-on`, every signing certificate in the `after` export must also have been issued on or after that date; a replacement issued before the patch was itself exposed. Without `--patched-on` the dates are printed but not judged. ldapsearch returns the `userCertificate` values of an entry in no fixed order, so the signing leaf is picked by rule, not by position: a certificate is ruled out when basicConstraints marks it as a CA, when it issued another certificate in the same entry, or when it is self-issued next to others; a tie goes to subject CN `ssoserverSign`. If the rule cannot single out one certificate, the verdict is never `rotated`: it drops to `insufficient_data` with a note naming the entry. The command cannot see the private key, so it shows that the key pair behind the certificate changed, not that nobody kept a copy of the old private key.
 
 Addresses in findings are defanged in both the text and JSON reports (`203[.]0[.]113[.]50`, `2001[:]db8[:][:]1`).
 
@@ -150,7 +150,7 @@ The JSON report carries a `collection_log` with size, SHA-256 and modification t
 - Log formats are taken from the open-source lightwave code and Hive Pro's Sigma rule, not from a Broadcom document. If your build words the lines differently, VSA3xx finds nothing; the coverage block shows how many vmdird lines were recognised.
 - CVE-2026-123890 runs over DCE/RPC on TCP 2012 and is not a failed LDAP bind, so VSA301 will not see it. The directory checks (new admins, old signing certificate) apply to all three flaws.
 - VSA201 reads certificate dates. It cannot tell whether a key was copied. The `rotation` command compares public keys between two exports; it cannot tell whether the old private key was kept somewhere else.
-- Nested groups are expanded through the `member` attribute, with a guard against group cycles. Membership granted some other way, for example through an external identity source group, is not visible in the export.
+- Nested groups are expanded through the `member` attribute, with a guard against group cycles. A member reached by more than one route is reported once, with every route. Membership granted some other way, for example through an external identity source group, is not visible in the export.
 - Without `--patched-on`, VSA201 treats every signing certificate issued before the scan as suspect, including one replaced after patching if the appliance was patched before the scan. Pass `--patched-on` when you know the date.
 - It reads copies. It never connects to vCenter, ESXi or any address in the evidence.
 - It does not tell anyone whether to report an incident or what a regulator expects. That is for security, legal and compliance staff.

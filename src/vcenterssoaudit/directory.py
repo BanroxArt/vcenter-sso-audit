@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from vcenterssoaudit.der import CertInfo, try_parse
 from vcenterssoaudit.ldif import Entry, dn_rdn_value, norm_dn, split_dn
 from vcenterssoaudit.model import Finding, Options
+from vcenterssoaudit.textio import defang
 from vcenterssoaudit.timeutil import iso, parse_generalized
 
 # The four groups Hive Pro tells responders to review. Matched on the group's
@@ -65,7 +66,51 @@ class Credential:
 
     @property
     def leaf(self) -> CertInfo | None:
-        return self.certs[0] if self.certs else None
+        return pick_leaf(self.certs)[0]
+
+    @property
+    def leaf_by_rule(self) -> bool:
+        """False when the signing certificate could not be told from its chain."""
+        return pick_leaf(self.certs)[1]
+
+
+def _issues_another(c: CertInfo, certs: list[CertInfo]) -> bool:
+    if not c.subject_cn:
+        return False
+    me = c.subject_cn.lower()
+    return any(
+        o is not c and (o.issuer_cn or "").lower() == me and (o.subject_cn or "").lower() != me for o in certs
+    )
+
+
+def pick_leaf(certs: list[CertInfo]) -> tuple[CertInfo | None, bool]:
+    """The signing (end-entity) certificate in a credential entry, and whether a rule picked it.
+
+    ldapsearch returns userCertificate values in whatever order the directory
+    holds them, so position says nothing. A certificate is ruled out as the
+    leaf when basicConstraints marks it as a CA, when it issued another
+    certificate in the same entry, or when it is self-issued and other
+    certificates are present. If more than one is left, the one with subject
+    CN ssoserverSign (the name vCenter gives the STS signer) wins. If the rule
+    cannot settle it, the first certificate is returned with False.
+    """
+    if not certs:
+        return None, False
+    if len(certs) == 1:
+        return certs[0], certs[0].is_ca is not True
+    left = [
+        c
+        for c in certs
+        if c.is_ca is not True
+        and not _issues_another(c, certs)
+        and not (c.subject_cn and (c.subject_cn or "").lower() == (c.issuer_cn or "").lower())
+    ]
+    if len(left) == 1:
+        return left[0], True
+    named = [c for c in left if (c.subject_cn or "").lower() == "ssoserversign"]
+    if len(named) == 1:
+        return named[0], True
+    return (left[0] if left else certs[0]), False
 
 
 @dataclass
@@ -181,27 +226,31 @@ def _after(dt: datetime | None, since: datetime) -> bool:
     return dt is not None and dt >= since
 
 
-def members(d: Directory, top: Entry) -> list[tuple[str, list[str]]]:
+def members(d: Directory, top: Entry) -> list[tuple[str, list[list[str]]]]:
     """Members of a privileged group, nested groups expanded.
 
-    Returns (member DN, path) pairs. The path starts with the member's own
-    group and ends with the privileged group, so a direct member has a path of
-    one name. A group already on the current path is not entered again, which
-    stops cycles such as A in B in A.
+    Returns one (member DN, paths) pair per member, in the order members are
+    first reached. Each path starts with the member's own group and ends with
+    the privileged group, so a direct member has a path of one name. A member
+    reached by several routes (a diamond) is listed once with every route. A
+    group already on the current path is not entered again, which stops cycles
+    such as A in B in A.
     """
-    out: list[tuple[str, list[str]]] = []
+    found: dict[str, tuple[str, list[list[str]]]] = {}
     top_name = dn_rdn_value(top.dn)
 
     def walk(g: Entry, path: list[str], seen: frozenset[str]) -> None:
         for m in g.all("member"):
             nm = norm_dn(m)
-            out.append((m, path))
+            _dn, paths = found.setdefault(nm, (m, []))
+            if path not in paths:
+                paths.append(path)
             sub = d.all_groups.get(nm)
             if sub is not None and nm not in seen:
                 walk(sub, [dn_rdn_value(sub.dn), *path], seen | {nm})
 
     walk(top, [top_name], frozenset({norm_dn(top.dn)}))
-    return out
+    return list(found.values())
 
 
 def check(d: Directory, opts: Options, where: str) -> list[Finding]:
@@ -213,10 +262,10 @@ def check(d: Directory, opts: Options, where: str) -> list[Finding]:
         _, gmod = _times(g)
         if _after(gmod, since):
             out.append(Finding("VSA105", gname, [f"modifyTimeStamp {iso(gmod)}", f"dn: {g.dn}"], where, gmod))
-        for m, path in members(d, g):
+        for m, paths in members(d, g):
             nm = norm_dn(m)
-            nested = len(path) > 1
-            via = "member of " + " via ".join(path)
+            nested = all(len(p) > 1 for p in paths)
+            via = "member of " + "; ".join(" via ".join(p) for p in paths)
             member_of.setdefault(nm, []).append(gname)
             acct = d.accounts.get(nm)
             if acct is None and nm not in d.all_dns:
@@ -383,6 +432,7 @@ def summary(d: Directory) -> dict[str, object]:
                 "leaf_not_before": iso(c.leaf.not_before) if c.leaf else None,
                 "leaf_not_after": iso(c.leaf.not_after) if c.leaf else None,
                 "leaf_subject_cn": c.leaf.subject_cn if c.leaf else None,
+                "leaf_picked_by_rule": c.leaf_by_rule,
                 "certificates": len(c.certs),
                 "unreadable_certificates": c.unreadable,
             }
@@ -393,7 +443,8 @@ def summary(d: Directory) -> dict[str, object]:
             {
                 "dn": e.dn,
                 "hosts": sorted(
-                    {h for u in e.all("vmwSTSConnectionStrings") for h in connection_hosts(u)} - {""}
+                    defang(h)
+                    for h in {h for u in e.all("vmwSTSConnectionStrings") for h in connection_hosts(u)} - {""}
                 ),
             }
             for e in d.idstores

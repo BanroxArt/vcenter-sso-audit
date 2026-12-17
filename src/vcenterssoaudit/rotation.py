@@ -89,10 +89,20 @@ def compare(before: Path, after: Path, patched_on: datetime | None = None) -> Ro
         c.leaf is not None and (c.leaf.not_before is None or c.leaf.not_before < patched_on)
         for c in a.credentials
     )
+    unsure = [
+        (side, c.dn)
+        for side, dd in (("before", b), ("after", a))
+        for c in dd.credentials
+        if c.leaf is not None and not c.leaf_by_rule
+    ]
     if not sb or not sa:
         verdict = "insufficient_data"
     elif reused or keys_reused or stale_after:
         verdict = "not_rotated"
+    elif unsure:
+        # Without a sure leaf the comparison may be between a leaf and a CA
+        # certificate, which would look like a rotation when nothing changed.
+        verdict = "insufficient_data"
     else:
         verdict = "rotated"
     mb, ma = _members(b), _members(a)
@@ -135,6 +145,11 @@ def compare(before: Path, after: Path, patched_on: datetime | None = None) -> Ro
         res.notes.append(
             "a signing certificate in the 'after' export was issued before --patched-on "
             f"{iso(patched_on)} (or its date could not be read)"
+        )
+    for side, dn in unsure:
+        res.notes.append(
+            f"could not tell the signing certificate from its chain in the '{side}' export ({dn}): "
+            "no single certificate is a non-CA that issues nothing else in the entry; the first one was used"
         )
     if res.members_added:
         res.notes.append(

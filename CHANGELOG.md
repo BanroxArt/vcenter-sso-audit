@@ -22,3 +22,13 @@
 - Addresses in every finding are defanged in text and JSON, IPv6 included.
 - VSA403 is low when the SSH enable request got a 4xx or 5xx response.
 - README: all three bypass CVEs named, CVE-2026-59309 noted as not in KEV, the crash-only CVEs kept separate, Mandiant's "suspected" kept, forgery claims limited to what the sources say, the bank sentence made conditional, and the Hive Pro indicator citation pointed at the IOC table.
+
+## 0.1.0, second re-check fixes (2026-12-16, not released)
+
+- VSA306 no longer quotes the log line. It reports the time, the address and the secret attribute name, so a value placed before the name (`... <value> returned vmwSTSPrivateKey`, `<value> attrs=vmwSTSPrivateKey`) is not printed in any log format.
+- VSA306 accepts lines whose only address is IPv6, bracketed or with a port.
+- The signing leaf of a credential entry is picked by rule (basicConstraints, issuer links, self-issued, then CN ssoserverSign) instead of taking the first certificate. A reordered chain no longer reads as a rotation, and `rotation` says `insufficient_data` instead of `rotated` when the rule cannot pick a leaf.
+- Identity source hosts in the JSON directory summary are defanged.
+- `tmp/123`, `tmp/sss` and `tmp/dbr` match as relative paths, for files copied off the appliance.
+- The SAWSNAKE pair matches whole file names only, so `idp_key.pem.txt` or `my_trusted_cert_2.pem` do not count.
+- A member reached through several nested routes is reported once, with all routes in the evidence.
